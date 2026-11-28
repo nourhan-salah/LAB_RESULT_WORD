@@ -1,0 +1,3497 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>أداة قص ودمج نتائج التحاليل الطبية (فردي وجماعي)</title>
+
+  <!-- Google Fonts: Cairo for crisp Arabic & English UI -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Cairo', 'sans-serif'],
+          },
+          colors: {
+            med: {
+              50: '#f0f9ff',
+              100: '#e0f2fe',
+              200: '#bae6fd',
+              300: '#7dd3fc',
+              500: '#0ea5e9',
+              600: '#0284c7',
+              700: '#0369a1',
+              800: '#075985',
+              900: '#0c4a6e',
+            },
+          },
+        },
+      },
+    };
+  </script>
+
+  <!-- Client-Side Libraries (Reliable CDNs) -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+
+  <style>
+    body {
+      font-family: 'Cairo', sans-serif;
+    }
+
+    /* Dedicated A4 Hospital Report Template (Exact 794px x 1123px = 210mm x 297mm @ 96dpi) */
+    .a4-report-sheet {
+      width: 794px;
+      height: 1123px;
+      min-height: 1123px;
+      max-height: 1123px;
+      background: #ffffff;
+      color: #1f2937;
+      font-family: Arial, Tahoma, 'Segoe UI', sans-serif;
+      box-sizing: border-box;
+      padding: 34px 36px 30px 36px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      direction: ltr;
+      text-align: left;
+      overflow: hidden;
+      position: relative;
+    }
+
+    .a4-banner {
+      background-color: #808080;
+      color: #ffffff;
+      font-weight: 700;
+      font-size: 13.5pt;
+      text-align: center;
+      padding: 5px 12px;
+      letter-spacing: 0.3px;
+      line-height: 1.25;
+    }
+
+    .a4-patient-grid {
+      width: calc(100% + 8px);
+      border-collapse: separate;
+      border-spacing: 4px 3px;
+      margin: 8px -4px 0 -4px;
+      table-layout: fixed;
+    }
+
+    .a4-patient-grid td {
+      font-size: 8.8pt;
+      line-height: 1.3;
+      padding: 2.5px 6px;
+      vertical-align: middle;
+      color: #111827;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .a4-label-cell {
+      background-color: #E8EDF2;
+      color: #1f2937;
+      font-weight: 600;
+    }
+
+    .a4-value-cell {
+      background-color: #ffffff;
+      color: #111827;
+      font-weight: 400;
+    }
+
+    .a4-divider {
+      border: none;
+      border-top: 1px solid #d1d5db;
+      margin: 10px 0 8px 0;
+    }
+
+    .a4-referred {
+      text-align: right;
+      font-size: 9pt;
+      font-weight: 700;
+      color: #333333;
+      padding: 0 0 4px 0;
+      line-height: 1.25;
+      min-height: 16px;
+    }
+
+    .a4-test-bar {
+      background-color: #E0E0E0;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 5px 8px;
+      line-height: 1.25;
+    }
+
+    .a4-test-name {
+      font-size: 10pt;
+      font-weight: 700;
+      color: #222222;
+      text-align: left;
+    }
+
+    .a4-test-date {
+      font-size: 9.5pt;
+      font-weight: 700;
+      color: #222222;
+      text-align: right;
+    }
+
+    .a4-result-area {
+      flex: 1;
+      display: flex;
+      align-items: flex-start;
+      justify-content: center;
+      padding-top: 16px;
+      overflow: hidden;
+    }
+
+    .a4-result-img {
+      display: block;
+      max-width: 100%;
+      width: 100%;
+      max-height: 660px;
+      height: auto;
+      object-fit: contain;
+    }
+
+    .a4-footer {
+      border-top: 1px solid #d1d5db;
+      padding-top: 8px;
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      align-items: end;
+      gap: 8px;
+      font-size: 8.5pt;
+      color: #111827;
+    }
+
+    .a4-footer-page {
+      text-align: center;
+      font-weight: 700;
+    }
+
+    .a4-footer-signs {
+      text-align: right;
+      font-weight: 700;
+      line-height: 1.45;
+    }
+
+    /* Interactive Crop Modal Stage */
+    .crop-stage {
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    .crop-mask {
+      background: rgba(15, 23, 42, 0.56);
+      pointer-events: none;
+    }
+
+    .crop-handle-bar {
+      touch-action: none;
+    }
+
+    /* Custom Scrollbar */
+    .custom-scroll::-webkit-scrollbar {
+      width: 7px;
+      height: 7px;
+    }
+    .custom-scroll::-webkit-scrollbar-track {
+      background: #f1f5f9;
+      border-radius: 9999px;
+    }
+    .custom-scroll::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 9999px;
+    }
+    .custom-scroll::-webkit-scrollbar-thumb:hover {
+      background: #94a3b8;
+    }
+
+    /* Hidden Offscreen A4 Renderer for html2canvas (stays out of view without display:none) */
+    #offscreenA4Mount {
+      position: fixed;
+      left: -12000px;
+      top: 0;
+      width: 794px;
+      height: 1123px;
+      overflow: hidden;
+      pointer-events: none;
+      z-index: -1;
+      background: #ffffff;
+    }
+
+    /* Dedicated Print Target */
+    #printOnlyArea {
+      display: none;
+    }
+
+    @media print {
+      @page {
+        size: A4 portrait;
+        margin: 0;
+      }
+      html, body {
+        margin: 0 !important;
+        padding: 0 !important;
+        background: #ffffff !important;
+        width: 210mm !important;
+        height: 297mm !important;
+      }
+      .no-print {
+        display: none !important;
+      }
+      #printOnlyArea {
+        display: block !important;
+        width: 210mm !important;
+        height: 297mm !important;
+        margin: 0 !important;
+        padding: 0 !important;
+      }
+      #printOnlyArea .a4-report-sheet {
+        width: 210mm !important;
+        height: 297mm !important;
+        min-height: 297mm !important;
+        max-height: 297mm !important;
+        box-shadow: none !important;
+        -webkit-print-color-adjust: exact !important;
+        print-color-adjust: exact !important;
+      }
+    }
+  </style>
+</head>
+<body class="bg-slate-100/90 text-slate-800 min-h-screen antialiased selection:bg-med-100 selection:text-med-900">
+
+  <!-- Toast Notification Stack (No alert()/confirm() ever) -->
+  <div id="toastContainer" class="no-print fixed top-3 left-3 z-[70] flex flex-col gap-2 max-w-sm w-[calc(100%-1.5rem)] pointer-events-none"></div>
+
+  <!-- Offscreen High-Fidelity A4 Render Mount for PDF Generation -->
+  <div id="offscreenA4Mount" class="no-print" aria-hidden="true"></div>
+
+  <!-- Native Print Mount -->
+  <div id="printOnlyArea"></div>
+
+  <!-- Main Application Shell -->
+  <div class="no-print min-h-screen flex flex-col">
+
+    <!-- Compact Top Header (Standalone & Google Sites Iframe Friendly) -->
+    <header class="bg-gradient-to-l from-med-900 via-med-800 to-med-700 text-white shadow-md">
+      <div class="max-w-6xl mx-auto px-3 sm:px-6 py-4">
+        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div class="flex items-center gap-3">
+            <div class="w-11 h-11 rounded-2xl bg-white/15 border border-white/20 flex items-center justify-center shrink-0 shadow-inner">
+              <svg class="w-6 h-6 text-sky-100" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M9 3h6m-5 0v5.172a2 2 0 01-.586 1.414l-4.828 4.828A2 2 0 006 17.828V19a2 2 0 002 2h8a2 2 0 002-2v-1.172a2 2 0 00-.586-1.414l-4.828-4.828A2 2 0 0114 8.172V3" />
+                <path stroke-linecap="round" stroke-linejoin="round" d="M7 15h10" />
+              </svg>
+            </div>
+            <div>
+              <h1 class="text-base sm:text-xl font-extrabold tracking-tight leading-snug">نظام قص ودمج نتائج التحاليل التلقائي (فردي وجماعي)</h1>
+              <p class="text-sky-100/90 text-[11px] sm:text-xs mt-0.5">ارفع ملفاً واحداً أو عشرات الملفات — قص تلقائي ذكي من كلمة <span class="font-bold bg-white/15 px-1.5 py-0.5 rounded">Test</span> ومطابقة بكود المريض وإخراج فوري جاهز للطباعة Word و PDF</p>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="inline-flex items-center gap-1.5 text-[11px] font-semibold bg-white/15 border border-white/20 px-2.5 py-1 rounded-full text-sky-50">
+              <svg class="w-3.5 h-3.5 text-emerald-300" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
+              </svg>
+              معالجة محلية 100%
+            </span>
+
+            <button id="toggleSettingsBtn" type="button" class="inline-flex items-center gap-1.5 text-[11px] font-bold bg-white/15 hover:bg-white/25 border border-white/25 px-3 py-1 rounded-full transition">
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
+                <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+              </svg>
+              إعدادات القص
+            </button>
+
+            <button id="resetAllBtn" type="button" class="hidden inline-flex items-center gap-1.5 text-[11px] font-bold bg-rose-500/80 hover:bg-rose-500 border border-rose-300/40 px-3 py-1 rounded-full transition">
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+              </svg>
+              مسح الكل
+            </button>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <!-- Main Workspace -->
+    <main class="flex-1 max-w-6xl w-full mx-auto px-3 sm:px-6 py-4 space-y-4">
+
+      <!-- Optional Advanced Settings Drawer (Hidden by default for 1-click simplicity) -->
+      <section id="advancedSettingsPanel" class="hidden bg-white rounded-2xl border border-med-200 shadow-sm p-4">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div class="flex flex-wrap items-center gap-3">
+            <div class="flex items-center gap-2">
+              <label for="globalKeywordInput" class="text-xs font-bold text-slate-700">كلمة بداية القص في الـ PDF:</label>
+              <input id="globalKeywordInput" type="text" value="Test" dir="ltr" class="w-28 text-xs font-bold text-slate-800 bg-slate-50 border border-slate-300 rounded-xl px-2.5 py-1.5 focus:outline-none focus:ring-2 focus:ring-med-500" />
+            </div>
+            <p class="text-[11px] text-slate-500">في حال عدم وجود الكلمة يتم البحث تلقائياً عن Investigation / Parameter / Analysis مع قص تلقائي للحواف البيضاء.</p>
+          </div>
+          <button id="reprocessAllBtn" type="button" class="inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-med-700 hover:bg-med-800 text-white text-xs font-bold transition shrink-0">
+            إعادة معالجة الملفات
+          </button>
+        </div>
+      </section>
+
+      <!-- Dual Drag & Drop Upload Zones (Native <label for> for 100% iframe & Google Sites reliability) -->
+      <section class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-5">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <h2 class="text-sm sm:text-base font-extrabold text-slate-800 flex items-center gap-2">
+            <span class="w-6 h-6 rounded-lg bg-med-100 text-med-800 text-xs font-extrabold flex items-center justify-center">1</span>
+            ارفع ملفات النتائج (PDF) وقوالب المستشفى (Word) — ملف واحد أو مجموعة كاملة
+          </h2>
+          <span class="text-[11px] font-semibold text-med-700 bg-med-50 border border-med-200 px-2.5 py-0.5 rounded-full">المعالجة تبدأ تلقائياً فور الرفع</span>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+          <!-- Zone 1: External Lab Results (.pdf, multiple) -->
+          <label id="pdfDropZone" for="pdfFileInput" class="group relative block rounded-2xl border-2 border-dashed border-slate-300 hover:border-rose-400 bg-slate-50/70 hover:bg-rose-50/30 p-4 transition cursor-pointer">
+            <input id="pdfFileInput" type="file" accept=".pdf,application/pdf" multiple class="sr-only" />
+            <div class="flex items-start gap-3.5">
+              <div class="w-12 h-12 rounded-xl bg-rose-100 text-rose-600 flex items-center justify-center shrink-0 group-hover:scale-105 transition">
+                <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z" />
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M9 13h6m-6 4h4" />
+                </svg>
+              </div>
+              <div class="flex-1 min-w-0">
+                <div class="flex items-center justify-between gap-2">
+                  <h3 class="font-bold text-slate-800 text-sm">نتائج المعمل الخارجي (PDF)</h3>
+                  <span id="pdfCountBadge" class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-slate-200 text-slate-600 shrink-0">0 ملف</span>
+                </div>
+                <p class="text-[11px] text-slate-500 mt-1">اضغط هنا أو اسحب ملف PDF واحد أو عدة ملفات معاً — يتم قص جدول النتيجة تلقائياً.</p>
+                <div class="mt-2">
+                  <span class="inline-flex items-center gap-1 text-[11px] font-bold text-rose-700 bg-rose-100/80 group-hover:bg-rose-200/80 px-2.5 py-1 rounded-lg transition">
+                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                      <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+                    </svg>
+                    اختيار ملفات PDF
+                  </span>
+                </div>
+                <div id="pdfFilesChips" class="hidden mt-2.5 flex flex-wrap gap-1.5 max-h-20 overflow-y-auto custom-scroll"></div>
+              </div>
+            </div>
+          </label>
+
+          <!-- Zone 2: Hospital Templates (.docx, multiple) -->
+          <label id="wordDropZone" for="wordFileInput" class="group relative block rounded-2xl border-2 border-dashed border-slate-300 hover:border-med-500 bg-slate-50/70 hover:bg-med-50/40 p-4 transition cursor-pointer">
+            <input id="wordFileInput" type="file" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" multiple class="sr-only" />
+            <div class="flex items-start gap-3.5">
+              <div class="w-12 h-12 rounded-xl bg-med-100 text-med-700 flex items-center justify-center shrink-0 group-hover:scale-105 transition">
+                <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                </svg>
+              </div>
+              <div class="flex-1 min-w-0">
+                <div class="flex items-center justify-between gap-2">
+                  <h3 class="font-bold text-slate-800 text-sm">قوالب المستشفى (Word .docx)</h3>
+                  <span id="wordCountBadge" class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-slate-200 text-slate-600 shrink-0">0 ملف</span>
+                </div>
+                <p class="text-[11px] text-slate-500 mt-1">اضغط هنا أو اسحب ملف Word واحد أو عدة ملفات — يتم حفظ الـ Header والـ Footer 100%.</p>
+                <div class="mt-2">
+                  <span class="inline-flex items-center gap-1 text-[11px] font-bold text-med-800 bg-med-100/90 group-hover:bg-med-200/80 px-2.5 py-1 rounded-lg transition">
+                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                      <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+                    </svg>
+                    اختيار ملفات Word
+                  </span>
+                </div>
+                <div id="wordFilesChips" class="hidden mt-2.5 flex flex-wrap gap-1.5 max-h-20 overflow-y-auto custom-scroll"></div>
+              </div>
+            </div>
+          </label>
+        </div>
+
+        <!-- Waiting Hint Banner (when only 1 side is uploaded) -->
+        <div id="waitingHintBanner" class="hidden mt-3.5 rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-2.5 flex items-center gap-2.5">
+          <svg class="w-5 h-5 text-amber-600 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+          </svg>
+          <p id="waitingHintText" class="text-xs font-bold text-amber-800"></p>
+        </div>
+
+        <!-- Live Automatic Pipeline Progress Bar -->
+        <div id="progressBarPanel" class="hidden mt-3.5 rounded-xl bg-med-50 border border-med-200 p-3 space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+              <div class="w-4 h-4 border-2 border-med-200 border-t-med-700 rounded-full animate-spin shrink-0"></div>
+              <span id="progressLabel" class="text-xs font-bold text-med-900">جاري التحليل والقص التلقائي وتجهيز ملفات Word و PDF...</span>
+            </div>
+            <span id="progressPercent" class="text-xs font-extrabold text-med-800" dir="ltr">0%</span>
+          </div>
+          <div class="w-full h-2.5 bg-med-100 rounded-full overflow-hidden">
+            <div id="progressFill" class="h-full bg-gradient-to-l from-med-600 to-emerald-500 rounded-full transition-all duration-300" style="width: 0%"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Top Action Bar & 1-Click Batch Downloads (Visible immediately when processed) -->
+      <section id="actionBarSection" class="hidden bg-gradient-to-l from-slate-900 via-slate-800 to-med-900 rounded-2xl p-4 sm:p-5 text-white shadow-lg space-y-4">
+        <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+          <!-- Stats Chips -->
+          <div class="space-y-1.5">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/15 border border-white/20 text-xs font-bold">
+                <span class="w-2 h-2 rounded-full bg-sky-300"></span>
+                إجمالي المطابقات: <strong id="statTotalPaired" class="text-sky-200">0</strong>
+              </span>
+              <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-med-500/25 border border-med-400/30 text-xs font-bold">
+                <span class="w-2 h-2 rounded-full bg-sky-300"></span>
+                ملفات Word جاهزة: <strong id="statReadyWord" class="text-white">0</strong>
+              </span>
+              <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/25 border border-emerald-400/30 text-xs font-bold">
+                <span class="w-2 h-2 rounded-full bg-emerald-300"></span>
+                ملفات PDF جاهزة: <strong id="statReadyPdf" class="text-emerald-200">0</strong>
+              </span>
+            </div>
+            <p class="text-[11px] text-sky-200/90">الملفات نظيفة وجاهزة للطباعة والتسليم مباشرة بضغطة زر واحدة — الـ Header والـ Footer محفوظان بالكامل بدون أي تعديل يدوي.</p>
+          </div>
+
+          <!-- 1-Click Primary Download Buttons -->
+          <div class="flex flex-wrap items-center gap-2">
+            <button id="downloadAllZipBtn" type="button" class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 active:scale-[0.99] text-slate-950 text-xs sm:text-sm font-extrabold shadow-md transition disabled:opacity-50">
+              <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2.3" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+              </svg>
+              <span id="downloadAllZipText">تحميل الكل (Word + PDF في ZIP)</span>
+            </button>
+
+            <button id="downloadAllWordBtn" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-med-600 hover:bg-med-500 active:scale-[0.99] text-white text-xs sm:text-sm font-bold shadow transition disabled:opacity-50">
+              <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+              </svg>
+              تحميل كل ملفات Word
+            </button>
+
+            <button id="downloadAllPdfBtn" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 active:scale-[0.99] text-white text-xs sm:text-sm font-bold transition disabled:opacity-50">
+              <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+              </svg>
+              تحميل كل ملفات PDF
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Processed Queue Cards -->
+      <section id="queueSection" class="hidden space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2 px-1">
+          <h2 class="text-sm sm:text-base font-extrabold text-slate-800 flex items-center gap-2">
+            <span class="w-6 h-6 rounded-lg bg-emerald-100 text-emerald-800 text-xs font-extrabold flex items-center justify-center">2</span>
+            الحالات المعالجة والجاهزة للتحميل
+          </h2>
+          <span class="text-[11px] text-slate-500">يمكنك تحميل أي حالة مباشرة أو معاينتها أو تعديل القص عند الحاجة فقط</span>
+        </div>
+
+        <div id="queueList" class="grid grid-cols-1 gap-3"></div>
+      </section>
+
+    </main>
+
+    <!-- Footer -->
+    <footer class="max-w-6xl w-full mx-auto px-4 py-4 text-center text-[11px] text-slate-400">
+      تتم جميع عمليات قراءة ملفات PDF و Word والقص والدمج محلياً داخل متصفحك بالكامل دون رفع أي بيانات مريض إلى أي خادم خارجي.
+    </footer>
+  </div>
+
+  <!-- ======================================================================= -->
+  <!-- MODAL 1: FULL A4 INTERACTIVE PREVIEW + QUICK INLINE METADATA & CROP     -->
+  <!-- ======================================================================= -->
+  <div id="previewModal" class="no-print hidden fixed inset-0 z-50 bg-slate-900/75 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4">
+    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-5xl max-h-[95vh] flex flex-col overflow-hidden border border-slate-200">
+      <!-- Modal Header -->
+      <div class="px-4 py-3 bg-slate-900 text-white flex flex-wrap items-center justify-between gap-2 shrink-0">
+        <div class="min-w-0">
+          <h3 id="previewModalTitle" class="text-sm sm:text-base font-extrabold truncate">معاينة التقرير النهائي A4</h3>
+          <p id="previewModalSubtitle" class="text-[11px] text-sky-200 truncate" dir="ltr"></p>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <button id="modalDownloadWordBtn" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-med-600 hover:bg-med-500 text-white text-xs font-bold transition">
+            Word (.docx)
+          </button>
+          <button id="modalDownloadPdfBtn" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition">
+            PDF (.pdf)
+          </button>
+          <button id="modalPrintBtn" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold transition">
+            طباعة
+          </button>
+          <button id="closePreviewModalBtn" type="button" class="p-1.5 rounded-xl bg-white/10 hover:bg-rose-500/80 text-white transition" aria-label="إغلاق">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- Optional Quick Editable Metadata & Pixel Crop Strip -->
+      <div class="px-4 py-2.5 bg-slate-50 border-b border-slate-200 shrink-0 space-y-2">
+        <div class="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
+          <div class="sm:col-span-4">
+            <label for="modalReferredInput" class="block text-[10px] font-bold text-slate-600 mb-0.5">المحول منه (Referred By)</label>
+            <input id="modalReferredInput" type="text" dir="ltr" class="w-full text-xs font-semibold text-slate-800 bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 focus:outline-none focus:ring-2 focus:ring-med-500" />
+          </div>
+          <div class="sm:col-span-4">
+            <label for="modalTestNameInput" class="block text-[10px] font-bold text-slate-600 mb-0.5">اسم التحليل (Test Name)</label>
+            <input id="modalTestNameInput" type="text" dir="ltr" class="w-full text-xs font-semibold text-slate-800 bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 focus:outline-none focus:ring-2 focus:ring-med-500" />
+          </div>
+          <div class="sm:col-span-2">
+            <label for="modalTestDateInput" class="block text-[10px] font-bold text-slate-600 mb-0.5">التاريخ والوقت</label>
+            <input id="modalTestDateInput" type="text" dir="ltr" class="w-full text-xs font-semibold text-slate-800 bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 focus:outline-none focus:ring-2 focus:ring-med-500" />
+          </div>
+          <div class="sm:col-span-2">
+            <button id="modalApplyMetaBtn" type="button" class="w-full px-3 py-1.5 rounded-lg bg-med-700 hover:bg-med-800 text-white text-xs font-bold transition">
+              تحديث الملفات
+            </button>
+          </div>
+        </div>
+
+        <!-- Subtle Quick Pixel Crop Fine-Tune Strip (Defaults to 0) -->
+        <div class="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-slate-200/80 text-[11px]">
+          <div class="flex flex-wrap items-center gap-3">
+            <span class="font-bold text-slate-500">ضبط دقيق اختياري للقص:</span>
+
+            <div class="inline-flex items-center gap-1 bg-white border border-slate-200 rounded-lg px-1.5 py-0.5">
+              <span class="font-bold text-slate-600 px-1">قص علوي</span>
+              <button id="modalCropTopMinus" type="button" title="إرجاع جزء من الأعلى" class="w-6 h-6 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-800 font-extrabold leading-none transition">-</button>
+              <span id="modalCropTopVal" dir="ltr" class="min-w-[44px] text-center font-bold text-med-800">0 px</span>
+              <button id="modalCropTopPlus" type="button" title="قص إضافي من الأعلى" class="w-6 h-6 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-800 font-extrabold leading-none transition">+</button>
+            </div>
+
+            <div class="inline-flex items-center gap-1 bg-white border border-slate-200 rounded-lg px-1.5 py-0.5">
+              <span class="font-bold text-slate-600 px-1">قص سفلي</span>
+              <button id="modalCropBottomMinus" type="button" title="إرجاع جزء من الأسفل" class="w-6 h-6 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-800 font-extrabold leading-none transition">-</button>
+              <span id="modalCropBottomVal" dir="ltr" class="min-w-[44px] text-center font-bold text-med-800">0 px</span>
+              <button id="modalCropBottomPlus" type="button" title="قص إضافي من الأسفل" class="w-6 h-6 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-800 font-extrabold leading-none transition">+</button>
+            </div>
+          </div>
+
+          <button id="modalCropQuickReset" type="button" class="hidden text-[11px] font-bold text-med-700 hover:text-med-900 bg-med-50 hover:bg-med-100 border border-med-200 px-2.5 py-0.5 rounded-lg transition">
+            إرجاع القص التلقائي (0)
+          </button>
+        </div>
+      </div>
+
+      <!-- Scaled A4 Preview Viewport -->
+      <div id="modalPreviewViewport" class="flex-1 bg-slate-200/85 overflow-auto p-3 sm:p-5 custom-scroll flex justify-center items-start">
+        <div id="modalA4ScaleOuter" class="overflow-hidden flex justify-center">
+          <div id="modalA4ScaleInner" class="origin-top shadow-xl ring-1 ring-slate-900/10 bg-white"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ======================================================================= -->
+  <!-- MODAL 2: OPTIONAL MANUAL CROP FINE-TUNER (ONLY WHEN EXPLICITLY OPENED)  -->
+  <!-- ======================================================================= -->
+  <div id="cropModal" class="no-print hidden fixed inset-0 z-50 bg-slate-900/75 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4">
+    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-5xl max-h-[95vh] flex flex-col overflow-hidden border border-slate-200">
+      <!-- Crop Modal Header -->
+      <div class="px-4 py-3 bg-slate-900 text-white flex flex-wrap items-center justify-between gap-2 shrink-0">
+        <div>
+          <h3 class="text-sm sm:text-base font-extrabold">تعديل القص يدوياً (اختياري)</h3>
+          <p id="cropModalSubtitle" class="text-[11px] text-sky-200"></p>
+        </div>
+        <div class="flex items-center gap-2">
+          <button id="cropModalAutoResetBtn" type="button" class="px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold transition">
+            إعادة القص التلقائي
+          </button>
+          <button id="cropModalSaveBtn" type="button" class="px-4 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold transition">
+            حفظ وتحديث Word و PDF
+          </button>
+          <button id="closeCropModalBtn" type="button" class="p-1.5 rounded-xl bg-white/10 hover:bg-rose-500/80 text-white transition" aria-label="إغلاق">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- Crop Modal Workspace -->
+      <div class="flex-1 overflow-auto p-4 custom-scroll grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+        <!-- Draggable PDF Stage -->
+        <div class="lg:col-span-7 bg-slate-200/80 rounded-2xl p-3 border border-slate-300 flex justify-center">
+          <div id="modalCropStage" class="crop-stage relative inline-block w-full max-w-[460px] rounded-lg overflow-hidden shadow bg-white">
+            <canvas id="modalPdfCanvas" class="block w-full h-auto"></canvas>
+            <div id="mMaskTop" class="crop-mask absolute top-0 left-0 right-0"></div>
+            <div id="mMaskBottom" class="crop-mask absolute bottom-0 left-0 right-0"></div>
+            <div id="mMaskLeft" class="crop-mask absolute"></div>
+            <div id="mMaskRight" class="crop-mask absolute"></div>
+
+            <div id="mCropBox" data-handle="move" class="absolute border-2 border-sky-400 shadow-[0_0_0_1px_rgba(3,105,161,0.9)] cursor-move">
+              <div data-handle="top" class="crop-handle-bar absolute -top-2.5 left-4 right-4 h-5 cursor-ns-resize flex items-center justify-center">
+                <span class="w-12 h-2 rounded-full bg-med-600 border-2 border-white shadow"></span>
+              </div>
+              <div data-handle="bottom" class="crop-handle-bar absolute -bottom-2.5 left-4 right-4 h-5 cursor-ns-resize flex items-center justify-center">
+                <span class="w-12 h-2 rounded-full bg-med-600 border-2 border-white shadow"></span>
+              </div>
+              <div data-handle="left" class="crop-handle-bar absolute -left-2.5 top-4 bottom-4 w-5 cursor-ew-resize flex items-center justify-center">
+                <span class="h-12 w-2 rounded-full bg-med-600 border-2 border-white shadow"></span>
+              </div>
+              <div data-handle="right" class="crop-handle-bar absolute -right-2.5 top-4 bottom-4 w-5 cursor-ew-resize flex items-center justify-center">
+                <span class="h-12 w-2 rounded-full bg-med-600 border-2 border-white shadow"></span>
+              </div>
+              <div data-handle="tl" class="crop-handle-bar absolute -top-2 -left-2 w-4 h-4 rounded-full bg-white border-2 border-med-700 shadow cursor-nwse-resize"></div>
+              <div data-handle="tr" class="crop-handle-bar absolute -top-2 -right-2 w-4 h-4 rounded-full bg-white border-2 border-med-700 shadow cursor-nesw-resize"></div>
+              <div data-handle="bl" class="crop-handle-bar absolute -bottom-2 -left-2 w-4 h-4 rounded-full bg-white border-2 border-med-700 shadow cursor-nesw-resize"></div>
+              <div data-handle="br" class="crop-handle-bar absolute -bottom-2 -right-2 w-4 h-4 rounded-full bg-white border-2 border-med-700 shadow cursor-nwse-resize"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Sliders & Live Cropped Preview -->
+        <div class="lg:col-span-5 space-y-3">
+          <div class="bg-med-50 border border-med-200 rounded-2xl p-3 space-y-2">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-bold text-med-900">معاينة النتيجة المقصوصة</span>
+              <span id="cropModalDims" class="text-[10px] font-bold bg-white text-med-800 px-2 py-0.5 rounded-full border border-med-200" dir="ltr"></span>
+            </div>
+            <div class="bg-white rounded-xl border border-slate-200 p-2 min-h-[140px] max-h-[280px] overflow-auto flex items-center justify-center">
+              <img id="cropModalPreviewImg" alt="معاينة القص" class="max-w-full h-auto" />
+            </div>
+          </div>
+
+          <div class="bg-slate-50 border border-slate-200 rounded-2xl p-3.5 space-y-2.5">
+            <h4 class="text-xs font-bold text-slate-700">ضبط الحدود (%)</h4>
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <div class="flex justify-between text-[11px] font-semibold text-slate-600 mb-0.5">
+                  <label for="mSliderTop">الحد العلوي</label>
+                  <span id="mValTop" dir="ltr">0%</span>
+                </div>
+                <input id="mSliderTop" type="range" min="0" max="90" step="0.5" class="w-full accent-med-700" />
+              </div>
+              <div>
+                <div class="flex justify-between text-[11px] font-semibold text-slate-600 mb-0.5">
+                  <label for="mSliderBottom">الحد السفلي</label>
+                  <span id="mValBottom" dir="ltr">100%</span>
+                </div>
+                <input id="mSliderBottom" type="range" min="10" max="100" step="0.5" class="w-full accent-med-700" />
+              </div>
+              <div>
+                <div class="flex justify-between text-[11px] font-semibold text-slate-600 mb-0.5">
+                  <label for="mSliderLeft">الهامش الأيسر</label>
+                  <span id="mValLeft" dir="ltr">0%</span>
+                </div>
+                <input id="mSliderLeft" type="range" min="0" max="45" step="0.5" class="w-full accent-med-700" />
+              </div>
+              <div>
+                <div class="flex justify-between text-[11px] font-semibold text-slate-600 mb-0.5">
+                  <label for="mSliderRight">الهامش الأيمن</label>
+                  <span id="mValRight" dir="ltr">100%</span>
+                </div>
+                <input id="mSliderRight" type="range" min="55" max="100" step="0.5" class="w-full accent-med-700" />
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    /**
+     * =========================================================================
+     * نظام قص ودمج نتائج التحاليل الطبية (فردي وجماعي)
+     * 1) PDF.js v3.11.174 + cMapUrl + standardFontDataUrl (Render @ 3.0x DPI)
+     * 2) Two-Layer Pixel-Aware Auto-Crop from "Test" (Excludes Patient Info Box Border)
+     * 3) Cell-Isolated Word (.docx) Parser (Preserves 100% Header/Footer & Clean Body Metadata)
+     * 4) Smart Batch Pairing by Normalized Patient Code (Arabic/Persian -> Latin)
+     * 5) True OOXML Word Generator + Dedicated 1:1 A4 Hospital Report PDF Generator
+     * =========================================================================
+     */
+
+    const PDFJS_CDN = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
+    if (window.pdfjsLib) {
+      pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS_CDN + 'pdf.worker.min.js';
+    }
+
+    // OOXML Namespaces
+    const NS = {
+      w: 'http://schemas.openxmlformats.org/wordprocessingml/2006/main',
+      r: 'http://schemas.openxmlformats.org/officeDocument/2006/relationships',
+      wp: 'http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing',
+      a: 'http://schemas.openxmlformats.org/drawingml/2006/main',
+      pic: 'http://schemas.openxmlformats.org/drawingml/2006/picture',
+      rel: 'http://schemas.openxmlformats.org/package/2006/relationships',
+      ct: 'http://schemas.openxmlformats.org/package/2006/content-types',
+      xml: 'http://www.w3.org/XML/1998/namespace',
+    };
+
+    const appState = {
+      pdfs: [],    // Parsed PDF records
+      words: [],   // Parsed Word records
+      pairs: [],   // Paired & processed cases
+      isProcessing: false,
+      activePreviewPairId: null,
+      activeCropPairId: null,
+      modalTempCrop: null,
+      idCounter: 1,
+    };
+
+    const dom = {
+      toastContainer: document.getElementById('toastContainer'),
+      offscreenA4Mount: document.getElementById('offscreenA4Mount'),
+      printOnlyArea: document.getElementById('printOnlyArea'),
+
+      toggleSettingsBtn: document.getElementById('toggleSettingsBtn'),
+      advancedSettingsPanel: document.getElementById('advancedSettingsPanel'),
+      globalKeywordInput: document.getElementById('globalKeywordInput'),
+      reprocessAllBtn: document.getElementById('reprocessAllBtn'),
+      resetAllBtn: document.getElementById('resetAllBtn'),
+
+      pdfDropZone: document.getElementById('pdfDropZone'),
+      pdfFileInput: document.getElementById('pdfFileInput'),
+      pdfCountBadge: document.getElementById('pdfCountBadge'),
+      pdfFilesChips: document.getElementById('pdfFilesChips'),
+
+      wordDropZone: document.getElementById('wordDropZone'),
+      wordFileInput: document.getElementById('wordFileInput'),
+      wordCountBadge: document.getElementById('wordCountBadge'),
+      wordFilesChips: document.getElementById('wordFilesChips'),
+
+      waitingHintBanner: document.getElementById('waitingHintBanner'),
+      waitingHintText: document.getElementById('waitingHintText'),
+
+      progressBarPanel: document.getElementById('progressBarPanel'),
+      progressLabel: document.getElementById('progressLabel'),
+      progressPercent: document.getElementById('progressPercent'),
+      progressFill: document.getElementById('progressFill'),
+
+      actionBarSection: document.getElementById('actionBarSection'),
+      statTotalPaired: document.getElementById('statTotalPaired'),
+      statReadyWord: document.getElementById('statReadyWord'),
+      statReadyPdf: document.getElementById('statReadyPdf'),
+      downloadAllZipBtn: document.getElementById('downloadAllZipBtn'),
+      downloadAllZipText: document.getElementById('downloadAllZipText'),
+      downloadAllWordBtn: document.getElementById('downloadAllWordBtn'),
+      downloadAllPdfBtn: document.getElementById('downloadAllPdfBtn'),
+
+      queueSection: document.getElementById('queueSection'),
+      queueList: document.getElementById('queueList'),
+
+      // Preview Modal
+      previewModal: document.getElementById('previewModal'),
+      previewModalTitle: document.getElementById('previewModalTitle'),
+      previewModalSubtitle: document.getElementById('previewModalSubtitle'),
+      modalDownloadWordBtn: document.getElementById('modalDownloadWordBtn'),
+      modalDownloadPdfBtn: document.getElementById('modalDownloadPdfBtn'),
+      modalPrintBtn: document.getElementById('modalPrintBtn'),
+      closePreviewModalBtn: document.getElementById('closePreviewModalBtn'),
+      modalReferredInput: document.getElementById('modalReferredInput'),
+      modalTestNameInput: document.getElementById('modalTestNameInput'),
+      modalTestDateInput: document.getElementById('modalTestDateInput'),
+      modalApplyMetaBtn: document.getElementById('modalApplyMetaBtn'),
+      modalCropTopMinus: document.getElementById('modalCropTopMinus'),
+      modalCropTopPlus: document.getElementById('modalCropTopPlus'),
+      modalCropTopVal: document.getElementById('modalCropTopVal'),
+      modalCropBottomMinus: document.getElementById('modalCropBottomMinus'),
+      modalCropBottomPlus: document.getElementById('modalCropBottomPlus'),
+      modalCropBottomVal: document.getElementById('modalCropBottomVal'),
+      modalCropQuickReset: document.getElementById('modalCropQuickReset'),
+      modalPreviewViewport: document.getElementById('modalPreviewViewport'),
+      modalA4ScaleOuter: document.getElementById('modalA4ScaleOuter'),
+      modalA4ScaleInner: document.getElementById('modalA4ScaleInner'),
+
+      // Crop Modal
+      cropModal: document.getElementById('cropModal'),
+      cropModalSubtitle: document.getElementById('cropModalSubtitle'),
+      cropModalAutoResetBtn: document.getElementById('cropModalAutoResetBtn'),
+      cropModalSaveBtn: document.getElementById('cropModalSaveBtn'),
+      closeCropModalBtn: document.getElementById('closeCropModalBtn'),
+      modalCropStage: document.getElementById('modalCropStage'),
+      modalPdfCanvas: document.getElementById('modalPdfCanvas'),
+      mMaskTop: document.getElementById('mMaskTop'),
+      mMaskBottom: document.getElementById('mMaskBottom'),
+      mMaskLeft: document.getElementById('mMaskLeft'),
+      mMaskRight: document.getElementById('mMaskRight'),
+      mCropBox: document.getElementById('mCropBox'),
+      cropModalDims: document.getElementById('cropModalDims'),
+      cropModalPreviewImg: document.getElementById('cropModalPreviewImg'),
+      mSliderTop: document.getElementById('mSliderTop'),
+      mSliderBottom: document.getElementById('mSliderBottom'),
+      mSliderLeft: document.getElementById('mSliderLeft'),
+      mSliderRight: document.getElementById('mSliderRight'),
+      mValTop: document.getElementById('mValTop'),
+      mValBottom: document.getElementById('mValBottom'),
+      mValLeft: document.getElementById('mValLeft'),
+      mValRight: document.getElementById('mValRight'),
+    };
+
+    // =========================================================================
+    // 1. UTILITIES (TOASTS, NORMALIZATION, SANITIZATION, DOWNLOAD)
+    // =========================================================================
+
+    function nextId(prefix) {
+      return `${prefix}_${appState.idCounter++}`;
+    }
+
+    function clamp(val, min, max) {
+      return Math.min(max, Math.max(min, val));
+    }
+
+    function escapeHtml(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function escapeXml(str) {
+      return String(str ?? '')
+        .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&apos;');
+    }
+
+    /**
+     * Converts Arabic-Indic (٠-٩) and Extended Arabic-Indic / Persian (۰-۹) digits to Latin 0-9.
+     */
+    function normalizeDigits(str) {
+      return String(str ?? '')
+        .replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+        .replace(/[\u06F0-\u06F9]/g, (d) => String(d.charCodeAt(0) - 0x06F0));
+    }
+
+    /**
+     * Sanitizes string for safe Windows filenames.
+     */
+    function sanitizeFilename(name) {
+      const cleaned = String(name ?? '')
+        .replace(/[\\/:*?"<>|]+/g, ' ')
+        .replace(/\s+/g, '_')
+        .replace(/_+/g, '_')
+        .replace(/^_+|_+$/g, '')
+        .slice(0, 95);
+      return cleaned || 'Lab_Result';
+    }
+
+    function buildPairOutputBaseName(pair) {
+      const parts = [];
+      const code = (pair.word.header.patientCode || '').trim();
+      const name = (pair.word.header.patientName || '').trim();
+      const test = (pair.testName || '').trim();
+      if (code) parts.push(code);
+      if (name) parts.push(name);
+      if (test) parts.push(test);
+      if (parts.length === 0) {
+        return sanitizeFilename(pair.word.fileName.replace(/\.docx$/i, '') + '_Result');
+      }
+      return sanitizeFilename(parts.join('_'));
+    }
+
+    function showToast(message, type = 'info', duration = 3800) {
+      const colors = {
+        success: 'bg-emerald-700 text-white border-emerald-600',
+        error: 'bg-rose-700 text-white border-rose-600',
+        warning: 'bg-amber-600 text-white border-amber-500',
+        info: 'bg-slate-800 text-white border-slate-700',
+      };
+      const icons = {
+        success: '<path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />',
+        error: '<path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />',
+        warning: '<path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01M10.29 3.86l-7.5 13A1 1 0 003.65 18h16.7a1 1 0 00.86-1.5l-7.5-13a1 1 0 00-1.72 0z" />',
+        info: '<path stroke-linecap="round" stroke-linejoin="round" d="M13 16h-1v-4h-1m1-4h.01M12 2a10 10 0 100 20 10 10 0 000-20z" />',
+      };
+      const el = document.createElement('div');
+      el.className = `pointer-events-auto flex items-center gap-2 px-3.5 py-2.5 rounded-xl border shadow-lg text-xs font-bold transition-all duration-300 opacity-0 translate-y-2 ${colors[type] || colors.info}`;
+      el.innerHTML = `<svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">${icons[type] || icons.info}</svg><span class="leading-snug">${escapeHtml(message)}</span>`;
+      dom.toastContainer.appendChild(el);
+      requestAnimationFrame(() => el.classList.remove('opacity-0', 'translate-y-2'));
+      setTimeout(() => {
+        el.classList.add('opacity-0', '-translate-y-2');
+        setTimeout(() => el.remove(), 300);
+      }, duration);
+    }
+
+    function setProgress(visible, percent = 0, label = '') {
+      dom.progressBarPanel.classList.toggle('hidden', !visible);
+      if (visible) {
+        const p = clamp(Math.round(percent), 0, 100);
+        dom.progressFill.style.width = `${p}%`;
+        dom.progressPercent.textContent = `${p}%`;
+        if (label) dom.progressLabel.textContent = label;
+      }
+    }
+
+    function triggerDownload(blob, filename) {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+    }
+
+    // =========================================================================
+    // 2. XML PARSING HELPERS FOR WORD (.DOCX) HEADER, FOOTER & BODY
+    // =========================================================================
+
+    function getAttr(el, name) {
+      if (!el || !el.getAttribute) return null;
+      return el.getAttribute(`w:${name}`) ?? el.getAttribute(name);
+    }
+
+    function getDirectChildren(el, localName) {
+      if (!el || !el.childNodes) return [];
+      const out = [];
+      for (const n of el.childNodes) {
+        if (n.nodeType === 1 && (!localName || n.localName === localName)) {
+          out.push(n);
+        }
+      }
+      return out;
+    }
+
+    function findFirstChild(el, localName) {
+      if (!el || !el.childNodes) return null;
+      for (const n of el.childNodes) {
+        if (n.nodeType === 1 && n.localName === localName) return n;
+      }
+      return null;
+    }
+
+    function extractPlainText(node) {
+      if (!node) return '';
+      const parts = [];
+      const walk = (el) => {
+        for (const ch of el.childNodes) {
+          if (ch.nodeType !== 1) continue;
+          const ln = ch.localName;
+          if (ln === 't') {
+            parts.push(ch.textContent || '');
+          } else if (ln === 'tab' || ln === 'br' || ln === 'cr') {
+            parts.push(' ');
+          } else if (ln === 'instrText' || ln === 'delText' || ln === 'tbl') {
+            // Skip Word field code instructions, deleted runs, and nested tables
+          } else {
+            walk(ch);
+          }
+        }
+      };
+      walk(node);
+      return parts.join('').replace(/\s+/g, ' ').trim();
+    }
+
+    /**
+     * Extracts all text inside a node including nested tables/SDTs/textboxes
+     * (used for Hospital Header & Footer metadata where LIS exports often nest tables).
+     */
+    function extractAllTextDeep(node) {
+      if (!node) return '';
+      const parts = [];
+      const walk = (el) => {
+        for (const ch of el.childNodes) {
+          if (ch.nodeType !== 1) continue;
+          const ln = ch.localName;
+          if (ln === 't') {
+            parts.push(ch.textContent || '');
+          } else if (ln === 'tab' || ln === 'br' || ln === 'cr') {
+            parts.push(' ');
+          } else if (ln === 'instrText' || ln === 'delText') {
+            // Skip Word field code instructions and deleted runs only
+          } else {
+            walk(ch);
+          }
+        }
+      };
+      walk(node);
+      return parts.join('').replace(/\s+/g, ' ').trim();
+    }
+
+    /**
+     * Extracts clean paragraph text(s) directly owned by a <w:tc> cell WITHOUT
+     * descending into nested <w:tbl> elements (prevents concatenating nested tables).
+     */
+    function extractCellOwnParagraphs(tc) {
+      if (!tc) return [];
+      const paragraphs = [];
+      for (const ch of tc.childNodes) {
+        if (ch.nodeType !== 1) continue;
+        if (ch.localName === 'p') {
+          const t = extractPlainText(ch);
+          if (t) paragraphs.push(t);
+        }
+      }
+      return paragraphs;
+    }
+
+    function extractCellOwnText(tc) {
+      return extractCellOwnParagraphs(tc).join(' ').replace(/\s+/g, ' ').trim();
+    }
+
+    async function loadRelsMap(zip, relsPath) {
+      const map = new Map();
+      const file = zip.file(relsPath);
+      if (!file) return map;
+      const xml = new DOMParser().parseFromString(await file.async('string'), 'application/xml');
+      const rels = Array.from(xml.getElementsByTagName('*')).filter((el) => el.localName === 'Relationship');
+      for (const rel of rels) {
+        const id = rel.getAttribute('Id') || '';
+        const target = rel.getAttribute('Target') || '';
+        const type = rel.getAttribute('Type') || '';
+        if (id && target) {
+          map.set(id, { target, type });
+        }
+      }
+      return map;
+    }
+
+    function resolveWordTargetPath(target) {
+      if (!target) return '';
+      const clean = target.replace(/^\/+/, '');
+      return clean.startsWith('word/') ? clean : `word/${clean}`;
+    }
+
+    /**
+     * Parses header*.xml to extract Patient Name, Patient Code, Gender, Phone, Age, Birthdate, Location.
+     */
+    function extractHeaderMetadata(headerDocs) {
+      const data = {
+        patientName: '',
+        patientCode: '',
+        gender: '',
+        phone: '',
+        age: '',
+        birthdate: '',
+        location: '',
+      };
+
+      const labelPatterns = [
+        { key: 'patientName', re: /^patient\s*name\s*:?\s*(.*)$/i },
+        { key: 'patientCode', re: /^patient\s*code\s*:?\s*(.*)$/i },
+        { key: 'gender',      re: /^(?:gender|sex)\s*:?\s*(.*)$/i },
+        { key: 'phone',       re: /^(?:phone|mobile|tel)\s*:?\s*(.*)$/i },
+        { key: 'age',         re: /^age\s*:?\s*(.*)$/i },
+        { key: 'birthdate',   re: /^(?:patient\s*)?(?:birth\s*date|dob|date\s*of\s*birth)\s*:?\s*(.*)$/i },
+        { key: 'location',    re: /^(?:patient\s*)?(?:location|ward|department|clinic)\s*:?\s*(.*)$/i },
+      ];
+
+      const isAnyLabel = (str) => labelPatterns.some((lp) => lp.re.test(str.trim()));
+
+      for (const hDoc of headerDocs) {
+        // 1. Walk table rows cell-by-cell
+        const rows = Array.from(hDoc.getElementsByTagName('*')).filter((el) => el.localName === 'tr');
+        for (const tr of rows) {
+          const cells = getDirectChildren(tr, 'tc');
+          const cellTexts = cells.map((tc) => extractAllTextDeep(tc));
+          for (let i = 0; i < cellTexts.length; i++) {
+            const txt = cellTexts[i];
+            if (!txt) continue;
+            for (const lp of labelPatterns) {
+              const m = txt.match(lp.re);
+              if (m) {
+                let val = (m[1] || '').trim();
+                if (!val) {
+                  // Look at the immediate next non-empty cell that is not itself another label
+                  for (let j = i + 1; j < cellTexts.length; j++) {
+                    const cand = cellTexts[j].trim();
+                    if (!cand) continue;
+                    if (!isAnyLabel(cand)) {
+                      val = cand;
+                    }
+                    break;
+                  }
+                }
+                if (val && !data[lp.key]) {
+                  data[lp.key] = val;
+                }
+              }
+            }
+          }
+        }
+
+        // 2. Fallback: scan paragraphs (handles textboxes / non-table header layouts)
+        const paras = Array.from(hDoc.getElementsByTagName('*'))
+          .filter((el) => el.localName === 'p')
+          .map((p) => extractAllTextDeep(p))
+          .filter(Boolean);
+
+        for (let i = 0; i < paras.length; i++) {
+          const txt = paras[i];
+          for (const lp of labelPatterns) {
+            if (data[lp.key]) continue;
+            const m = txt.match(lp.re);
+            if (!m) continue;
+            let val = (m[1] || '').trim();
+            if (!val && i + 1 < paras.length) {
+              const nextTxt = paras[i + 1].trim();
+              if (nextTxt && !isAnyLabel(nextTxt) && !/^(?:laboratory\s*report|referred\s*by)/i.test(nextTxt)) {
+                val = nextTxt;
+              }
+            }
+            if (val) {
+              data[lp.key] = val;
+            }
+          }
+        }
+      }
+
+      return data;
+    }
+
+    /**
+     * Parses footer*.xml to extract Page Text, Verified By, and Printed By lines.
+     */
+    function extractFooterMetadata(footerDocs) {
+      const footer = {
+        pageText: 'Page 1 of 1',
+        verifiedBy: '',
+        printedBy: '',
+      };
+
+      for (const fDoc of footerDocs) {
+        const paras = Array.from(fDoc.getElementsByTagName('*')).filter((el) => el.localName === 'p');
+        for (const p of paras) {
+          const txt = extractAllTextDeep(p);
+          if (!txt) continue;
+
+          if (/verified\s*by\s*:/i.test(txt) && !footer.verifiedBy) {
+            const m = txt.match(/verified\s*by\s*:[^|\n]*/i);
+            footer.verifiedBy = m ? m[0].trim() : txt;
+          }
+          if (/printed\s*by\s*:/i.test(txt) && !footer.printedBy) {
+            const m = txt.match(/printed\s*by\s*:[^|\n]*/i);
+            footer.printedBy = m ? m[0].trim() : txt;
+          }
+          if (/page\s*\d+\s*of\s*\d+/i.test(txt)) {
+            const m = txt.match(/page\s*\d+\s*of\s*\d+/i);
+            if (m) footer.pageText = m[0].trim();
+          }
+        }
+      }
+
+      return footer;
+    }
+
+    /**
+     * Parses word/document.xml body cell-by-cell (strictly isolated from nested tables)
+     * to cleanly extract Referred By, Test Name (e.g. "C - PEPTIDE"), and Date/Time (e.g. "22/11/2026 03:38 AM").
+     */
+    function extractBodyMetadata(docXml) {
+      const meta = {
+        referredBy: '',
+        testName: '',
+        testDate: '',
+      };
+
+      let wBody = null;
+      for (const el of docXml.getElementsByTagName('*')) {
+        if (el.localName === 'body') {
+          wBody = el;
+          break;
+        }
+      }
+      if (!wBody) return meta;
+
+      // Collect discrete, non-concatenated entries from every direct paragraph & every table cell's own paragraphs
+      const entries = [];
+      const seenEntries = new Set();
+
+      const pushEntry = (raw) => {
+        const clean = String(raw || '').replace(/\s+/g, ' ').trim();
+        if (!clean || seenEntries.has(clean)) return;
+        seenEntries.add(clean);
+        entries.push(clean);
+      };
+
+      // Direct paragraphs under <w:body>
+      for (const p of getDirectChildren(wBody, 'p')) {
+        pushEntry(extractPlainText(p));
+      }
+
+      // Every <w:tc> in document order, reading ONLY paragraphs directly owned by that <w:tc>
+      const allTcs = Array.from(wBody.getElementsByTagName('*')).filter((el) => el.localName === 'tc');
+      for (const tc of allTcs) {
+        const ownParas = extractCellOwnParagraphs(tc);
+        for (const pt of ownParas) {
+          pushEntry(pt);
+        }
+      }
+
+      const dateTimeRegex = /\b\d{1,2}[\/\-]\d{1,2}[\/\-]\d{2,4}(?:\s+\d{1,2}:\d{2}(?::\d{2})?\s*(?:AM|PM)?)?\b/i;
+      const ignoredHeadersRegex = /^(?:result|unit|units|normality|min|max|min\.?|max\.?|ref\.?\s*range|reference\s*range|normal\s*range|flag|comment|comments|remarks|test|tests|parameter|parameters|investigation|investigations|status|specimen|sample|method|laboratory\s*report|result\s*unit\s*normality\s*min\s*max)$/i;
+
+      // Pass 1: Referred By & Date/Time
+      for (const txt of entries) {
+        if (!meta.referredBy && /referred\s*by\s*:/i.test(txt)) {
+          // Strip accidental trailing date/table tokens if a template merged them in a single paragraph
+          let refClean = txt
+            .replace(/\bResult\s*Unit\s*Normality[\s\S]*$/i, '')
+            .replace(dateTimeRegex, '')
+            .trim();
+          meta.referredBy = refClean || txt;
+          continue;
+        }
+
+        const dm = txt.match(dateTimeRegex);
+        if (dm && !meta.testDate) {
+          meta.testDate = dm[0].trim();
+          // If the same cell also contains a test name before the date, inspect the remainder
+          const remainder = txt.replace(dm[0], '').replace(/^[\s\-:|]+|[\s\-:|]+$/g, '').trim();
+          if (
+            !meta.testName &&
+            remainder.length >= 2 &&
+            /[A-Za-z\u0600-\u06FF]{2,}/.test(remainder) &&
+            !ignoredHeadersRegex.test(remainder) &&
+            !/referred\s*by/i.test(remainder) &&
+            !/^\d[\d\s\-/]*$/.test(remainder)
+          ) {
+            meta.testName = remainder;
+          }
+        }
+      }
+
+      // Pass 2: Clean Test Name (e.g. "C - PEPTIDE")
+      if (!meta.testName) {
+        for (const txt of entries) {
+          if (/referred\s*by\s*:/i.test(txt)) continue;
+          if (dateTimeRegex.test(txt)) continue;
+          if (/^\d[\d\s.,\-/]*$/.test(txt)) continue; // Ignore pure IDs like 12596382
+          if (ignoredHeadersRegex.test(txt)) continue;
+          if (/^(?:patient\s*(?:name|code|age|gender|phone|birthdate|location)|verified\s*by|printed\s*by|page\s*\d+)/i.test(txt)) continue;
+          if (/[A-Za-z\u0600-\u06FF]{2,}/.test(txt) && txt.length <= 100) {
+            meta.testName = txt;
+            break;
+          }
+        }
+      }
+
+      return meta;
+    }
+
+    /**
+     * Reads page size and margin metrics from <w:sectPr> (in twips).
+     */
+    function extractSectionMetrics(docXml) {
+      const defaults = {
+        pageWTwips: 11906, // A4 width
+        pageHTwips: 16838, // A4 height
+        leftTwips: 720,
+        rightTwips: 720,
+        topTwips: 1800,
+        bottomTwips: 1200,
+      };
+      let sectPr = null;
+      for (const el of docXml.getElementsByTagName('*')) {
+        if (el.localName === 'sectPr') {
+          sectPr = el;
+        }
+      }
+      if (!sectPr) return defaults;
+
+      const pgSz = findFirstChild(sectPr, 'pgSz');
+      const pgMar = findFirstChild(sectPr, 'pgMar');
+      if (pgSz) {
+        const w = parseInt(getAttr(pgSz, 'w'), 10);
+        const h = parseInt(getAttr(pgSz, 'h'), 10);
+        if (w > 4000) defaults.pageWTwips = w;
+        if (h > 4000) defaults.pageHTwips = h;
+      }
+      if (pgMar) {
+        const l = parseInt(getAttr(pgMar, 'left'), 10);
+        const r = parseInt(getAttr(pgMar, 'right'), 10);
+        const t = parseInt(getAttr(pgMar, 'top'), 10);
+        const b = parseInt(getAttr(pgMar, 'bottom'), 10);
+        if (!isNaN(l) && l >= 0) defaults.leftTwips = l;
+        if (!isNaN(r) && r >= 0) defaults.rightTwips = r;
+        if (!isNaN(t) && t >= 0) defaults.topTwips = t;
+        if (!isNaN(b) && b >= 0) defaults.bottomTwips = b;
+      }
+      return defaults;
+    }
+
+    /**
+     * Converts CSS/VML lengths (pt, in, cm, mm, px, dxa) into OOXML twips (1 pt = 20 twips).
+     */
+    function cssLenToTwips(valStr) {
+      if (valStr == null) return null;
+      const m = String(valStr).trim().match(/^(-?\d+(?:\.\d+)?)\s*(pt|in|cm|mm|px|dxa)?$/i);
+      if (!m) return null;
+      const num = parseFloat(m[1]);
+      const unit = (m[2] || 'dxa').toLowerCase();
+      if (unit === 'pt') return Math.round(num * 20);
+      if (unit === 'in') return Math.round(num * 1440);
+      if (unit === 'cm') return Math.round(num * 566.929);
+      if (unit === 'mm') return Math.round(num * 56.693);
+      if (unit === 'px') return Math.round(num * 15);
+      return Math.round(num);
+    }
+
+    /**
+     * Detects the exact horizontal alignment (left offset relative to body margin & exact width in twips)
+     * of the Hospital "Laboratory Report" banner inside header*.xml so the body bar, Referred By line,
+     * and cropped result table line up in exact parallel with the header on both left and right edges.
+     */
+    function extractHeaderBannerBox(headerDocs, metrics) {
+      const bodyPrintableW = clamp(metrics.pageWTwips - metrics.leftTwips - metrics.rightTwips, 6000, metrics.pageWTwips);
+      const fallback = {
+        leftFromMarginTwips: 0,
+        widthTwips: bodyPrintableW,
+        rightFromMarginTwips: 0,
+      };
+
+      const isValidBox = (leftFromMargin, widthTwips) => {
+        if (!Number.isFinite(leftFromMargin) || !Number.isFinite(widthTwips)) return false;
+        if (widthTwips < metrics.pageWTwips * 0.55 || widthTwips > metrics.pageWTwips * 0.995) return false;
+        const leftFromPage = metrics.leftTwips + leftFromMargin;
+        const rightFromPage = metrics.pageWTwips - (leftFromPage + widthTwips);
+        return leftFromPage >= -120 && rightFromPage >= -120;
+      };
+
+      const finalizeBox = (leftFromMargin, widthTwips) => {
+        const w = Math.round(widthTwips);
+        const l = Math.round(leftFromMargin);
+        const r = Math.round(bodyPrintableW - l - w);
+        return {
+          leftFromMarginTwips: l,
+          widthTwips: w,
+          rightFromMarginTwips: r,
+        };
+      };
+
+      const measureTableRowBox = (tbl, targetTr) => {
+        const tblPr = findFirstChild(tbl, 'tblPr');
+        const tblGrid = findFirstChild(tbl, 'tblGrid');
+        const gridCols = tblGrid
+          ? getDirectChildren(tblGrid, 'gridCol').map((gc) => parseInt(getAttr(gc, 'w'), 10) || 0)
+          : [];
+
+        const tblWEl = tblPr ? findFirstChild(tblPr, 'tblW') : null;
+        const tblWVal = tblWEl ? parseInt(getAttr(tblWEl, 'w'), 10) || 0 : 0;
+        const tblWType = tblWEl ? (getAttr(tblWEl, 'type') || 'dxa') : 'dxa';
+
+        const tblIndEl = tblPr ? findFirstChild(tblPr, 'tblInd') : null;
+        const tblIndType = tblIndEl ? (getAttr(tblIndEl, 'type') || 'dxa') : 'dxa';
+        const tblInd = (tblIndEl && tblIndType !== 'nil') ? (parseInt(getAttr(tblIndEl, 'w'), 10) || 0) : 0;
+
+        const tblJcEl = tblPr ? findFirstChild(tblPr, 'jc') : null;
+        const tblJc = tblJcEl ? (getAttr(tblJcEl, 'val') || '').toLowerCase() : '';
+
+        const tblpPr = tblPr ? findFirstChild(tblPr, 'tblpPr') : null;
+
+        // Inspect row cells to handle leading/trailing unshaded empty spacer columns (common in LIS exports)
+        const trPr = findFirstChild(targetTr, 'trPr');
+        const wBeforeEl = trPr ? findFirstChild(trPr, 'wBefore') : null;
+        const wBefore = (wBeforeEl && (getAttr(wBeforeEl, 'type') || 'dxa') === 'dxa')
+          ? (parseInt(getAttr(wBeforeEl, 'w'), 10) || 0)
+          : 0;
+
+        const cells = getDirectChildren(targetTr, 'tc');
+        const cellInfos = [];
+        let colCursor = 0;
+
+        for (const tc of cells) {
+          const tcPr = findFirstChild(tc, 'tcPr');
+          const spanEl = tcPr ? findFirstChild(tcPr, 'gridSpan') : null;
+          const span = spanEl ? Math.max(1, parseInt(getAttr(spanEl, 'val'), 10) || 1) : 1;
+
+          let cellW = 0;
+          const tcWEl = tcPr ? findFirstChild(tcPr, 'tcW') : null;
+          const tcWType = tcWEl ? (getAttr(tcWEl, 'type') || 'dxa') : 'dxa';
+          const tcWVal = tcWEl ? parseInt(getAttr(tcWEl, 'w'), 10) || 0 : 0;
+
+          if (tcWType === 'dxa' && tcWVal > 0) {
+            cellW = tcWVal;
+          } else if (tcWType === 'pct' && tcWVal > 0) {
+            cellW = Math.round((tcWVal / 5000) * bodyPrintableW);
+          } else if (gridCols.length >= colCursor + span) {
+            for (let k = 0; k < span; k++) cellW += gridCols[colCursor + k];
+          }
+          colCursor += span;
+
+          const shdEl = tcPr ? findFirstChild(tcPr, 'shd') : null;
+          const fill = shdEl ? (getAttr(shdEl, 'fill') || '').toUpperCase() : '';
+          const hasShading = Boolean(fill && fill !== 'AUTO' && fill !== 'FFFFFF' && fill !== 'CLEAR');
+          const txt = extractCellOwnText(tc);
+
+          cellInfos.push({ width: cellW, hasShading, hasText: txt.length > 0 });
+        }
+
+        const sumCellsW = cellInfos.reduce((acc, c) => acc + c.width, 0);
+        const sumGridW = gridCols.reduce((acc, w) => acc + w, 0);
+        let totalTblW = sumCellsW || sumGridW;
+        if (tblWType === 'dxa' && tblWVal > 0) {
+          totalTblW = totalTblW > 0 ? Math.max(totalTblW, tblWVal) : tblWVal;
+        } else if (tblWType === 'pct' && tblWVal > 0 && totalTblW === 0) {
+          totalTblW = Math.round((tblWVal / 5000) * bodyPrintableW);
+        }
+        if (totalTblW <= 0) return null;
+
+        let tableLeftFromMargin = tblInd;
+        if (tblpPr) {
+          const tblpX = parseInt(getAttr(tblpPr, 'tblpX'), 10);
+          const horzAnchor = (getAttr(tblpPr, 'horzAnchor') || 'margin').toLowerCase();
+          if (!isNaN(tblpX)) {
+            tableLeftFromMargin = horzAnchor === 'page' ? (tblpX - metrics.leftTwips) : tblpX;
+          }
+        } else if (tblJc === 'center' && totalTblW < bodyPrintableW) {
+          tableLeftFromMargin = Math.round((bodyPrintableW - totalTblW) / 2);
+        } else if (tblJc === 'right' && totalTblW < bodyPrintableW) {
+          tableLeftFromMargin = bodyPrintableW - totalTblW;
+        }
+
+        // Trim leading & trailing completely empty unshaded spacer cells
+        let firstVis = cellInfos.findIndex((c) => c.hasShading || c.hasText);
+        let lastVis = cellInfos.length - 1;
+        while (lastVis > firstVis && !cellInfos[lastVis].hasShading && !cellInfos[lastVis].hasText) {
+          lastVis--;
+        }
+
+        if (firstVis >= 0 && lastVis >= firstVis && sumCellsW > 0) {
+          let leadingSpacerW = 0;
+          for (let i = 0; i < firstVis; i++) leadingSpacerW += cellInfos[i].width;
+          let visibleW = 0;
+          for (let i = firstVis; i <= lastVis; i++) visibleW += cellInfos[i].width;
+          if (visibleW > 0) {
+            return {
+              leftFromMargin: tableLeftFromMargin + wBefore + leadingSpacerW,
+              widthTwips: visibleW,
+            };
+          }
+        }
+
+        return {
+          leftFromMargin: tableLeftFromMargin + wBefore,
+          widthTwips: totalTblW,
+        };
+      };
+
+      for (const hDoc of headerDocs) {
+        // Method 1: Find the table row containing "Laboratory Report"
+        const tables = Array.from(hDoc.getElementsByTagName('*')).filter((el) => el.localName === 'tbl');
+        for (const tbl of tables) {
+          const rows = getDirectChildren(tbl, 'tr');
+          const bannerRow = rows.find((tr) => /laboratory\s*report/i.test(extractPlainText(tr)));
+          if (bannerRow) {
+            const box = measureTableRowBox(tbl, bannerRow);
+            if (box && isValidBox(box.leftFromMargin, box.widthTwips)) {
+              return finalizeBox(box.leftFromMargin, box.widthTwips);
+            }
+          }
+        }
+
+        // Method 2: Check VML shapes (<v:rect>/<v:shape>) containing "Laboratory Report"
+        const allNodes = Array.from(hDoc.getElementsByTagName('*'));
+        for (const el of allNodes) {
+          if (el.localName === 'shape' || el.localName === 'rect' || el.localName === 'roundrect') {
+            if (!/laboratory\s*report/i.test(extractPlainText(el))) continue;
+            const style = el.getAttribute('style') || '';
+            const wMatch = style.match(/(?:^|;)\s*width\s*:\s*([^;]+)/i);
+            const mlMatch = style.match(/(?:^|;)\s*(?:margin-left|left)\s*:\s*([^;]+)/i);
+            const relMatch = style.match(/mso-position-horizontal-relative\s*:\s*([^;]+)/i);
+            const wTwips = wMatch ? cssLenToTwips(wMatch[1]) : null;
+            const mlTwips = mlMatch ? cssLenToTwips(mlMatch[1]) : 0;
+            if (wTwips != null) {
+              const rel = relMatch ? relMatch[1].trim().toLowerCase() : 'text';
+              const leftFromMargin = rel === 'page' ? (mlTwips - metrics.leftTwips) : mlTwips;
+              if (isValidBox(leftFromMargin, wTwips)) {
+                return finalizeBox(leftFromMargin, wTwips);
+              }
+            }
+          }
+        }
+
+        // Method 3: Standalone paragraph (with optional <w:framePr> or <w:ind>) containing "Laboratory Report"
+        const paras = allNodes.filter((el) => el.localName === 'p');
+        for (const p of paras) {
+          if (!/laboratory\s*report/i.test(extractPlainText(p))) continue;
+          const pPr = findFirstChild(p, 'pPr');
+          if (!pPr) continue;
+          const framePr = findFirstChild(pPr, 'framePr');
+          if (framePr) {
+            const fw = parseInt(getAttr(framePr, 'w'), 10);
+            const fx = parseInt(getAttr(framePr, 'x'), 10) || 0;
+            const hAnchor = (getAttr(framePr, 'hAnchor') || 'margin').toLowerCase();
+            const leftFromMargin = hAnchor === 'page' ? (fx - metrics.leftTwips) : fx;
+            if (isValidBox(leftFromMargin, fw)) {
+              return finalizeBox(leftFromMargin, fw);
+            }
+          }
+          const ind = findFirstChild(pPr, 'ind');
+          if (ind) {
+            const il = parseInt(getAttr(ind, 'left'), 10) || 0;
+            const ir = parseInt(getAttr(ind, 'right'), 10) || 0;
+            const w = bodyPrintableW - il - ir;
+            if (isValidBox(il, w)) {
+              return finalizeBox(il, w);
+            }
+          }
+        }
+
+        // Method 4: Fallback to the widest table in the header
+        for (const tbl of tables) {
+          const rows = getDirectChildren(tbl, 'tr');
+          if (rows.length === 0) continue;
+          const box = measureTableRowBox(tbl, rows[0]);
+          if (box && isValidBox(box.leftFromMargin, box.widthTwips)) {
+            return finalizeBox(box.leftFromMargin, box.widthTwips);
+          }
+        }
+      }
+
+      return fallback;
+    }
+
+    /**
+     * Full Word (.docx) file parser.
+     */
+    async function parseWordFile(file) {
+      const arrayBuffer = await file.arrayBuffer();
+      const zip = await JSZip.loadAsync(arrayBuffer.slice(0));
+      const docFile = zip.file('word/document.xml');
+      if (!docFile) {
+        throw new Error(`الملف ${file.name} ليس ملف Word (.docx) صالحاً.`);
+      }
+
+      const docXmlStr = await docFile.async('string');
+      const docXml = new DOMParser().parseFromString(docXmlStr, 'application/xml');
+      const relsMap = await loadRelsMap(zip, 'word/_rels/document.xml.rels');
+
+      // Load all header & footer XML docs referenced or present in word/
+      const headerPaths = new Set();
+      const footerPaths = new Set();
+      for (const [, info] of relsMap.entries()) {
+        const full = resolveWordTargetPath(info.target);
+        if (/\/header/i.test(info.type) || /^word\/header\d*\.xml$/i.test(full)) {
+          headerPaths.add(full);
+        } else if (/\/footer/i.test(info.type) || /^word\/footer\d*\.xml$/i.test(full)) {
+          footerPaths.add(full);
+        }
+      }
+      // Fallback scan in case any header/footer xml exists directly
+      zip.forEach((relPath) => {
+        if (/^word\/header\d*\.xml$/i.test(relPath)) headerPaths.add(relPath);
+        if (/^word\/footer\d*\.xml$/i.test(relPath)) footerPaths.add(relPath);
+      });
+
+      const headerDocs = [];
+      for (const hp of headerPaths) {
+        const f = zip.file(hp);
+        if (f) {
+          headerDocs.push(new DOMParser().parseFromString(await f.async('string'), 'application/xml'));
+        }
+      }
+
+      const footerDocs = [];
+      for (const fp of footerPaths) {
+        const f = zip.file(fp);
+        if (f) {
+          footerDocs.push(new DOMParser().parseFromString(await f.async('string'), 'application/xml'));
+        }
+      }
+
+      const header = extractHeaderMetadata(headerDocs);
+      const footer = extractFooterMetadata(footerDocs);
+      const bodyMeta = extractBodyMetadata(docXml);
+      const metrics = extractSectionMetrics(docXml);
+      const bannerBox = extractHeaderBannerBox(headerDocs, metrics);
+
+      const normCode = normalizeDigits(header.patientCode || '');
+      const codeDigits = normCode.match(/\d{6,}/g) || [];
+
+      return {
+        id: nextId('word'),
+        fileName: file.name,
+        fileSize: file.size,
+        arrayBuffer,
+        header,
+        footer,
+        bodyMeta,
+        metrics,
+        bannerBox,
+        codeDigits,
+      };
+    }
+
+    // =========================================================================
+    // 3. PDF RENDERING (3.0x DPI + cMaps) & TWO-LAYER PIXEL-AWARE AUTO-CROPPER
+    // =========================================================================
+
+    /**
+     * Groups PDF.js text items into horizontal visual lines in canvas pixel coordinates.
+     */
+    function extractVisualTextLines(textContent, viewport) {
+      const items = [];
+      for (const item of textContent.items) {
+        const str = (item.str || '').trim();
+        if (!str) continue;
+        const tx = pdfjsLib.Util.transform(viewport.transform, item.transform);
+        const fontHeight = Math.max(8, Math.hypot(tx[2], tx[3]) || Math.hypot(tx[0], tx[1]) || 12);
+        const x = tx[4];
+        const baselineY = tx[5];
+        const topY = baselineY - fontHeight * 0.88;
+        const bottomY = baselineY + fontHeight * 0.22;
+        const width = Math.max(4, (item.width || 0) * viewport.scale);
+        items.push({
+          str,
+          x,
+          rightX: x + width,
+          baselineY,
+          topY,
+          bottomY,
+          fontHeight,
+        });
+      }
+
+      // Sort top-to-bottom, then left-to-right
+      items.sort((a, b) => a.baselineY - b.baselineY || a.x - b.x);
+
+      const lines = [];
+      for (const it of items) {
+        let matchedLine = null;
+        for (const ln of lines) {
+          const tol = Math.max(10, Math.min(ln.avgHeight, it.fontHeight) * 0.65);
+          if (Math.abs(ln.baselineY - it.baselineY) <= tol) {
+            matchedLine = ln;
+            break;
+          }
+        }
+        if (matchedLine) {
+          matchedLine.items.push(it);
+          matchedLine.topY = Math.min(matchedLine.topY, it.topY);
+          matchedLine.bottomY = Math.max(matchedLine.bottomY, it.bottomY);
+          matchedLine.minX = Math.min(matchedLine.minX, it.x);
+          matchedLine.maxX = Math.max(matchedLine.maxX, it.rightX);
+          matchedLine.avgHeight = (matchedLine.avgHeight + it.fontHeight) / 2;
+        } else {
+          lines.push({
+            baselineY: it.baselineY,
+            topY: it.topY,
+            bottomY: it.bottomY,
+            minX: it.x,
+            maxX: it.rightX,
+            avgHeight: it.fontHeight,
+            items: [it],
+          });
+        }
+      }
+
+      for (const ln of lines) {
+        ln.items.sort((a, b) => a.x - b.x);
+        ln.text = ln.items.map((i) => i.str).join(' ').replace(/\s+/g, ' ').trim();
+      }
+      lines.sort((a, b) => a.topY - b.topY);
+      return lines;
+    }
+
+    /**
+     * Two-Layer Pixel-Aware Auto-Cropper:
+     * - Finds the "Test" header row (or fallbacks: Investigation / Parameter / Analysis).
+     * - Walks UP pixel-by-pixel from "Test" to include ONLY the Test table's own top border,
+     *   stopping immediately at the first pure-white gap so the Patient Info Box's black bottom
+     *   border above it is NEVER included.
+     * - Layer 2 Orphan Top Line Detector: strips any stray top line separated by a full white band.
+     * - Auto-detects footer cutoff (Page 1 of, Result Reporting, Dr., Signature, Verified By) and
+     *   auto-trims outer white margins cleanly.
+     */
+    function computePixelAwareAutoCrop(sourceCanvas, lines, keyword, scale) {
+      const cw = sourceCanvas.width;
+      const ch = sourceCanvas.height;
+      const ctx = sourceCanvas.getContext('2d', { willReadFrequently: true });
+      const imgData = ctx.getImageData(0, 0, cw, ch).data;
+
+      const sFactor = scale / 3.0;
+      const xScanLeft = Math.floor(cw * 0.01);
+      const xScanRight = Math.ceil(cw * 0.99);
+      const scanSpan = Math.max(1, xScanRight - xScanLeft);
+
+      // Counts non-white (ink/border) pixels on a horizontal row y
+      const countRowInk = (y, x0 = xScanLeft, x1 = xScanRight) => {
+        const row = clamp(Math.round(y), 0, ch - 1);
+        let dark = 0;
+        const rowOff = row * cw * 4;
+        for (let x = x0; x < x1; x++) {
+          const idx = rowOff + x * 4;
+          // Threshold 235 reliably captures light gray table borders (#bbb/#ccc) while ignoring white
+          if (imgData[idx] < 235 || imgData[idx + 1] < 235 || imgData[idx + 2] < 235) {
+            dark++;
+          }
+        }
+        return dark;
+      };
+
+      // Counts non-white pixels on a vertical column x between y0 and y1
+      const countColInk = (x, y0, y1) => {
+        const col = clamp(Math.round(x), 0, cw - 1);
+        let dark = 0;
+        for (let y = y0; y <= y1; y++) {
+          const idx = (y * cw + col) * 4;
+          if (imgData[idx] < 235 || imgData[idx + 1] < 235 || imgData[idx + 2] < 235) {
+            dark++;
+          }
+        }
+        return dark;
+      };
+
+      // 1. Locate the start line ("Test" or fallback header keywords)
+      const kwClean = (keyword || 'Test').trim();
+      const escapedKw = kwClean.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const primaryRe = new RegExp(`(?:^|\\b)${escapedKw}(?:s)?(?:\\b|$)`, 'i');
+      const fallbackRes = [
+        /\b(?:test|tests)\b.*\b(?:result|unit|ref|range)\b/i,
+        /\b(?:parameter|investigation|analysis|examination)\b/i,
+        /\b(?:result|unit)\b.*\b(?:ref|range|normal)\b/i,
+      ];
+
+      let startLine = lines.find((ln) => primaryRe.test(ln.text) && ln.topY > ch * 0.08 && ln.topY < ch * 0.85);
+      if (!startLine) {
+        startLine = lines.find((ln) => primaryRe.test(ln.text));
+      }
+      if (!startLine) {
+        for (const re of fallbackRes) {
+          startLine = lines.find((ln) => re.test(ln.text) && ln.topY > ch * 0.08);
+          if (startLine) break;
+        }
+      }
+
+      // 2. Determine Top Cutoff (Pixel-Aware + Patient-Box Border Exclusion)
+      let cropTopPx = Math.round(ch * 0.28);
+      let testTopPx = cropTopPx;
+
+      if (startLine) {
+        testTopPx = clamp(Math.round(startLine.topY), 0, ch - 1);
+        const maxUpSearch = Math.round(52 * sFactor);
+        const searchMinY = Math.max(0, testTopPx - maxUpSearch);
+
+        // Inspect upward rows from testTopPx
+        let sawHorizontalRule = false;
+        let inRuleNow = false;
+        let whiteStreak = 0;
+        let foundTopEdge = -1;
+
+        for (let y = testTopPx; y >= searchMinY; y--) {
+          const dark = countRowInk(y);
+          const isWideRule = dark >= scanSpan * 0.16;
+          const isWhite = dark <= 1;
+
+          if (isWideRule) {
+            sawHorizontalRule = true;
+            inRuleNow = true;
+            whiteStreak = 0;
+          } else if (isWhite) {
+            whiteStreak++;
+            // Case A: We already passed the Test box's top horizontal rule and now hit pure white above it!
+            // STOP IMMEDIATELY so we NEVER cross the gap into the Patient Info Box above!
+            if (sawHorizontalRule && whiteStreak >= 2) {
+              foundTopEdge = Math.max(0, y); // ~2px clean white margin above the Test box border
+              break;
+            }
+            // Case B: We haven't seen a wide horizontal rule yet.
+            // If there is a wide white gap above Test (> 20px at 3x) with no box vertical borders,
+            // Test has no top box border — stop safely so we don't jump into the patient box!
+            if (!sawHorizontalRule && whiteStreak >= Math.round(20 * sFactor)) {
+              foundTopEdge = Math.max(0, testTopPx - Math.round(10 * sFactor));
+              break;
+            }
+          } else {
+            // Small amount of ink (e.g., vertical left/right borders of the Test box, or ascenders)
+            if (inRuleNow) {
+              // Just exited the horizontal rule upwards, still checking if white follows
+              inRuleNow = false;
+            }
+            whiteStreak = 0;
+          }
+        }
+
+        if (foundTopEdge >= 0) {
+          cropTopPx = foundTopEdge;
+        } else {
+          cropTopPx = Math.max(0, testTopPx - Math.round(18 * sFactor));
+        }
+
+        // LAYER 2 SAFETY GUARD: Orphan Top Line / Patient Box Border Killer
+        // Scan downward from cropTopPx to testTopPx. If there is an ink band near the top
+        // followed by a FULL-WIDTH pure-white band (>= 5px) BEFORE the Test text/box,
+        // slice right into that white band to discard the stray patient-box border completely!
+        const checkLimitY = Math.max(cropTopPx, testTopPx - Math.round(4 * sFactor));
+        let seenUpperInk = false;
+        let gapStart = -1;
+        let gapLen = 0;
+        const minOrphanGap = Math.max(4, Math.round(6 * sFactor));
+
+        for (let y = cropTopPx; y <= checkLimitY; y++) {
+          const dark = countRowInk(y);
+          if (dark > 2) {
+            if (gapLen >= minOrphanGap && seenUpperInk) {
+              // Confirm there is real content/border below this white gap (e.g. Test box top border or Test text)
+              // Slice right inside the white gap (2px above the lower ink)
+              cropTopPx = Math.max(cropTopPx, y - 2);
+              break;
+            }
+            seenUpperInk = true;
+            gapStart = -1;
+            gapLen = 0;
+          } else {
+            if (seenUpperInk) {
+              if (gapStart < 0) gapStart = y;
+              gapLen++;
+            }
+          }
+        }
+      }
+
+      // 3. Determine Bottom Cutoff (Exclude Lab Footers: Page 1 of, Result Reporting, Dr., Signature...)
+      const footerRes = [
+        /\bpage\s*\d+\s*(?:of|\/)\s*\d+/i,
+        /result\s*reporting/i,
+        /printed\s*(?:by|on|at|date)/i,
+        /verified\s*by/i,
+        /approved\s*by/i,
+        /reviewed\s*by/i,
+        /signature/i,
+        /^dr\.?\s+[a-z\u0600-\u06FF]/i,
+        /\bdr\.\s*[a-z]/i,
+        /end\s*of\s*report/i,
+        /this\s*is\s*an?\s*electronically/i,
+        /تاريخ\s*الطباع|صفح[ةه]\s*\d/i,
+      ];
+
+      let footerLine = null;
+      const minFooterY = startLine ? startLine.bottomY + Math.round(18 * sFactor) : ch * 0.45;
+      for (const ln of lines) {
+        if (ln.topY < minFooterY) continue;
+        if (footerRes.some((re) => re.test(ln.text))) {
+          footerLine = ln;
+          break;
+        }
+      }
+
+      let rawBottomPx = footerLine
+        ? Math.max(cropTopPx + Math.round(40 * sFactor), Math.round(footerLine.topY - Math.round(14 * sFactor)))
+        : Math.round(ch * 0.88);
+
+      // Walk UPWARD from rawBottomPx to trim empty white space below the last result row/underline
+      let lastInkY = rawBottomPx;
+      for (let y = Math.min(ch - 1, rawBottomPx); y >= cropTopPx; y--) {
+        if (countRowInk(y) > 2) {
+          lastInkY = y;
+          break;
+        }
+      }
+      let cropBottomPx = clamp(lastInkY + Math.round(12 * sFactor), cropTopPx + Math.round(35 * sFactor), ch);
+
+      // Tighten Top slightly if there's excessive blank space at the very top (keep max 4px white breathing room)
+      let firstInkY = cropTopPx;
+      for (let y = cropTopPx; y < cropBottomPx; y++) {
+        if (countRowInk(y) > 2) {
+          firstInkY = y;
+          break;
+        }
+      }
+      cropTopPx = Math.max(cropTopPx, firstInkY - Math.round(4 * sFactor));
+
+      // 4. Tighten Horizontal Left & Right Margins Automatically via Pixel Scan
+      let leftInkX = xScanLeft;
+      for (let x = xScanLeft; x < xScanRight; x++) {
+        if (countColInk(x, cropTopPx, cropBottomPx - 1) > 1) {
+          leftInkX = x;
+          break;
+        }
+      }
+      let rightInkX = xScanRight;
+      for (let x = xScanRight - 1; x > leftInkX; x--) {
+        if (countColInk(x, cropTopPx, cropBottomPx - 1) > 1) {
+          rightInkX = x;
+          break;
+        }
+      }
+
+      const hPad = Math.round(2 * sFactor);
+      const cropLeftPx = clamp(leftInkX - hPad, 0, Math.floor(cw * 0.4));
+      const cropRightPx = clamp(rightInkX + hPad, Math.ceil(cw * 0.6), cw);
+
+      return {
+        top: clamp(cropTopPx / ch, 0, 0.92),
+        bottom: clamp(cropBottomPx / ch, 0.08, 1),
+        left: clamp(cropLeftPx / cw, 0, 0.45),
+        right: clamp(cropRightPx / cw, 0.55, 1),
+      };
+    }
+
+    /**
+     * Fallback test name extraction from the first result line below "Test" in the PDF.
+     */
+    function extractFallbackTestNameFromPdfLines(lines, keyword) {
+      const kwClean = (keyword || 'Test').trim();
+      const escapedKw = kwClean.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const kwRe = new RegExp(`(?:^|\\b)${escapedKw}(?:s)?(?:\\b|$)`, 'i');
+      const idx = lines.findIndex((ln) => kwRe.test(ln.text));
+      if (idx < 0) return '';
+
+      for (let i = idx + 1; i < Math.min(lines.length, idx + 4); i++) {
+        const ln = lines[i];
+        if (!ln || !ln.items || ln.items.length === 0) continue;
+        // Take the leftmost text chunks before numeric result values
+        const nameParts = [];
+        for (const it of ln.items) {
+          if (/^\d+(?:\.\d+)?$/.test(it.str.trim())) break;
+          nameParts.push(it.str.trim());
+          if (nameParts.length >= 4) break;
+        }
+        const candidate = nameParts.join(' ').replace(/\s+/g, ' ').trim();
+        if (candidate.length >= 2 && /[A-Za-z\u0600-\u06FF]/.test(candidate)) {
+          return candidate;
+        }
+      }
+      return '';
+    }
+
+    /**
+     * Crops a normalized rectangle [0..1] from the PDF's scale=3.0 offscreen canvas into crisp PNG bytes & dataURL.
+     */
+    async function extractCropFromCanvas(sourceCanvas, cropRect) {
+      const cw = sourceCanvas.width;
+      const ch = sourceCanvas.height;
+      const sx = clamp(Math.round(cropRect.left * cw), 0, cw - 1);
+      const sy = clamp(Math.round(cropRect.top * ch), 0, ch - 1);
+      const sw = clamp(Math.round((cropRect.right - cropRect.left) * cw), 10, cw - sx);
+      const sh = clamp(Math.round((cropRect.bottom - cropRect.top) * ch), 10, ch - sy);
+
+      const outCanvas = document.createElement('canvas');
+      outCanvas.width = sw;
+      outCanvas.height = sh;
+      const outCtx = outCanvas.getContext('2d');
+      outCtx.fillStyle = '#ffffff';
+      outCtx.fillRect(0, 0, sw, sh);
+      outCtx.drawImage(sourceCanvas, sx, sy, sw, sh, 0, 0, sw, sh);
+
+      const dataUrl = outCanvas.toDataURL('image/png');
+      const pngBlob = await new Promise((resolve) => outCanvas.toBlob(resolve, 'image/png'));
+      const pngBytes = new Uint8Array(await pngBlob.arrayBuffer());
+
+      return {
+        width: sw,
+        height: sh,
+        dataUrl,
+        pngBytes,
+      };
+    }
+
+    /**
+     * Full PDF file parser (scale 3.0x with cMapUrl & standardFontDataUrl for crisp Latin & Arabic glyphs).
+     */
+    async function parsePdfFile(file, keyword) {
+      const arrayBuffer = await file.arrayBuffer();
+      const loadingTask = pdfjsLib.getDocument({
+        data: new Uint8Array(arrayBuffer),
+        cMapUrl: PDFJS_CDN + 'cmaps/',
+        cMapPacked: true,
+        standardFontDataUrl: PDFJS_CDN + 'standard_fonts/',
+      });
+      const pdfDoc = await loadingTask.promise;
+      const page = await pdfDoc.getPage(1);
+
+      const scale = 3.0;
+      const viewport = page.getViewport({ scale });
+
+      const sourceCanvas = document.createElement('canvas');
+      sourceCanvas.width = Math.round(viewport.width);
+      sourceCanvas.height = Math.round(viewport.height);
+      const ctx = sourceCanvas.getContext('2d', { willReadFrequently: true });
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, sourceCanvas.width, sourceCanvas.height);
+
+      await page.render({ canvasContext: ctx, viewport }).promise;
+
+      const textContent = await page.getTextContent();
+      const lines = extractVisualTextLines(textContent, viewport);
+
+      const rawText = lines.map((l) => l.text).join('\n');
+      const normalizedText = normalizeDigits(rawText);
+
+      // Extract all 6+ digit numeric IDs (both forward & reversed for RTL PDF visual ordering)
+      const compactDigitsCandidates = new Set();
+      const globalMatches = normalizedText.match(/\d{6,}/g) || [];
+      for (const d of globalMatches) {
+        compactDigitsCandidates.add(d);
+        compactDigitsCandidates.add(d.split('').reverse().join(''));
+      }
+      for (const item of textContent.items) {
+        const normItem = normalizeDigits(item.str || '').replace(/\s+/g, '');
+        const im = normItem.match(/\d{6,}/g) || [];
+        for (const d of im) {
+          compactDigitsCandidates.add(d);
+          compactDigitsCandidates.add(d.split('').reverse().join(''));
+        }
+      }
+
+      const autoCropRect = computePixelAwareAutoCrop(sourceCanvas, lines, keyword, scale);
+      const cropResult = await extractCropFromCanvas(sourceCanvas, autoCropRect);
+      const detectedTestName = extractFallbackTestNameFromPdfLines(lines, keyword);
+
+      return {
+        id: nextId('pdf'),
+        fileName: file.name,
+        fileSize: file.size,
+        sourceCanvas,
+        lines,
+        normalizedText,
+        numericIds: Array.from(compactDigitsCandidates),
+        detectedTestName,
+        autoCropRect,
+        cropRect: { ...autoCropRect },
+        cropResult,
+      };
+    }
+
+    // =========================================================================
+    // 4. SMART AUTOMATIC PAIRING ENGINE (CODE -> TEST NAME -> SEQUENTIAL)
+    // =========================================================================
+
+    function normalizeToken(str) {
+      return String(str || '')
+        .toLowerCase()
+        .replace(/[^a-z0-9\u0600-\u06FF]+/g, '');
+    }
+
+    function doesPdfMatchWordCode(pdfRec, wordRec) {
+      const wCodeNorm = normalizeDigits(wordRec.header.patientCode || '');
+      if (!wCodeNorm) return false;
+      const wDigitsList = wordRec.codeDigits.length > 0 ? wordRec.codeDigits : (wCodeNorm.match(/\d{6,}/g) || []);
+      if (wDigitsList.length === 0) return false;
+
+      for (const wDigits of wDigitsList) {
+        const wTrim = wDigits.replace(/^0+/, '');
+        for (const pDigits of pdfRec.numericIds) {
+          if (wCodeNorm.includes(pDigits) || pDigits.includes(wDigits)) return true;
+          const pTrim = pDigits.replace(/^0+/, '');
+          if (wTrim.length >= 6 && pTrim.length >= 6 && (wTrim === pTrim || wTrim.includes(pTrim) || pTrim.includes(wTrim))) {
+            return true;
+          }
+        }
+      }
+      return false;
+    }
+
+    function doesPdfMatchWordTestName(pdfRec, wordRec) {
+      const tNorm = normalizeToken(wordRec.bodyMeta.testName);
+      if (!tNorm || tNorm.length < 4) return false;
+      const pdfNorm = normalizeToken(pdfRec.normalizedText);
+      return pdfNorm.includes(tNorm);
+    }
+
+    function computeSmartPairing(words, pdfs) {
+      const usedPdfIds = new Set();
+      const assignments = new Map();
+
+      // Pass 1: Exact Patient Code Match
+      for (const w of words) {
+        const found = pdfs.find((p) => !usedPdfIds.has(p.id) && doesPdfMatchWordCode(p, w));
+        if (found) {
+          usedPdfIds.add(found.id);
+          assignments.set(w.id, { pdf: found, matchType: 'code' });
+        }
+      }
+
+      // Pass 2: Test Name Match
+      for (const w of words) {
+        if (assignments.has(w.id)) continue;
+        const found = pdfs.find((p) => !usedPdfIds.has(p.id) && doesPdfMatchWordTestName(p, w));
+        if (found) {
+          usedPdfIds.add(found.id);
+          assignments.set(w.id, { pdf: found, matchType: 'test' });
+        }
+      }
+
+      // Pass 3: Sequential Fallback
+      for (const w of words) {
+        if (assignments.has(w.id)) continue;
+        const found = pdfs.find((p) => !usedPdfIds.has(p.id));
+        if (found) {
+          usedPdfIds.add(found.id);
+          assignments.set(w.id, { pdf: found, matchType: 'sequence' });
+        }
+      }
+
+      const pairs = [];
+      for (const w of words) {
+        const assigned = assignments.get(w.id);
+        if (!assigned) continue;
+        pairs.push({
+          id: nextId('pair'),
+          word: w,
+          pdf: assigned.pdf,
+          matchType: assigned.matchType,
+          referredBy: w.bodyMeta.referredBy || '',
+          testName: w.bodyMeta.testName || assigned.pdf.detectedTestName || '',
+          testDate: w.bodyMeta.testDate || '',
+          baseCropRect: { ...assigned.pdf.cropRect },
+          cropRect: { ...assigned.pdf.cropRect },
+          quickTopPx: 0,
+          quickBottomPx: 0,
+          cropResult: { ...assigned.pdf.cropResult },
+          docxBlob: null,
+          pdfBlob: null,
+          status: 'pending',
+        });
+      }
+      return pairs;
+    }
+
+    // =========================================================================
+    // 5. TRUE OOXML WORD (.DOCX) GENERATOR (DOMPARSER + PRESERVED HEADER/FOOTER)
+    // =========================================================================
+
+    function findNextDocPrId(docXml) {
+      let maxId = 1000;
+      const all = docXml.getElementsByTagName('*');
+      for (const el of all) {
+        const idAttr = el.getAttribute('id');
+        if (idAttr && /^\d+$/.test(idAttr)) {
+          const n = parseInt(idAttr, 10);
+          if (n > maxId && n < 2000000000) maxId = n;
+        }
+      }
+      return maxId + 10;
+    }
+
+    async function generateCleanDocxForPair(pair) {
+      const zip = await JSZip.loadAsync(pair.word.arrayBuffer.slice(0));
+
+      // 1. Add cropped PNG binary to word/media/
+      zip.file('word/media/cropped_result_merge.png', pair.cropResult.pngBytes);
+
+      // 2. Update [Content_Types].xml via XML DOM (ensure png exists without duplication)
+      const ctFile = zip.file('[Content_Types].xml');
+      if (ctFile) {
+        const ctDoc = new DOMParser().parseFromString(await ctFile.async('string'), 'application/xml');
+        const typesRoot = ctDoc.documentElement;
+        const defaults = Array.from(ctDoc.getElementsByTagName('*')).filter((el) => el.localName === 'Default');
+        const hasPng = defaults.some((el) => (el.getAttribute('Extension') || '').toLowerCase() === 'png');
+        if (!hasPng && typesRoot) {
+          const pngDef = ctDoc.createElementNS(typesRoot.namespaceURI || NS.ct, 'Default');
+          pngDef.setAttribute('Extension', 'png');
+          pngDef.setAttribute('ContentType', 'image/png');
+          typesRoot.appendChild(pngDef);
+          zip.file('[Content_Types].xml', new XMLSerializer().serializeToString(ctDoc));
+        }
+      }
+
+      // 3. Update word/_rels/document.xml.rels via XML DOM to assign a unique unused rId
+      const relsPath = 'word/_rels/document.xml.rels';
+      const relsStr = zip.file(relsPath)
+        ? await zip.file(relsPath).async('string')
+        : `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="${NS.rel}"></Relationships>`;
+
+      const relsDoc = new DOMParser().parseFromString(relsStr, 'application/xml');
+      const relsRoot = relsDoc.documentElement;
+      const existingRels = Array.from(relsDoc.getElementsByTagName('*')).filter((el) => el.localName === 'Relationship');
+
+      let maxRIdNum = 0;
+      const usedIds = new Set();
+      for (const rel of existingRels) {
+        const id = rel.getAttribute('Id') || '';
+        usedIds.add(id);
+        const m = id.match(/^rId(\d+)$/i);
+        if (m) maxRIdNum = Math.max(maxRIdNum, parseInt(m[1], 10));
+      }
+      let newRId = `rId${maxRIdNum + 1}`;
+      while (usedIds.has(newRId)) {
+        maxRIdNum++;
+        newRId = `rId${maxRIdNum + 1}`;
+      }
+
+      const relEl = relsDoc.createElementNS(relsRoot.namespaceURI || NS.rel, 'Relationship');
+      relEl.setAttribute('Id', newRId);
+      relEl.setAttribute('Type', 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/image');
+      relEl.setAttribute('Target', 'media/cropped_result_merge.png');
+      relsRoot.appendChild(relEl);
+
+      let serializedRels = new XMLSerializer().serializeToString(relsDoc);
+      if (!serializedRels.startsWith('<?xml')) {
+        serializedRels = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n' + serializedRels;
+      }
+      zip.file(relsPath, serializedRels);
+
+      // 4. Parse word/document.xml and locate <w:body> and trailing <w:sectPr>
+      const docXmlStr = await zip.file('word/document.xml').async('string');
+      const docXml = new DOMParser().parseFromString(docXmlStr, 'application/xml');
+      let wBody = null;
+      for (const el of docXml.getElementsByTagName('*')) {
+        if (el.localName === 'body') {
+          wBody = el;
+          break;
+        }
+      }
+      if (!wBody) {
+        throw new Error('لم يتم العثور على <w:body> داخل ملف Word.');
+      }
+
+      // Preserve trailing <w:sectPr> so Header, Footer, Margins & Page Size remain 100% intact
+      const directSectPrs = getDirectChildren(wBody, 'sectPr');
+      const sectPr = directSectPrs.length > 0 ? directSectPrs[directSectPrs.length - 1] : null;
+
+      // 5. Compute exact parallel alignment matching the Hospital Header Banner ("Laboratory Report")
+      const { pageWTwips, pageHTwips, leftTwips, rightTwips, topTwips, bottomTwips } = pair.word.metrics;
+      const bodyPrintableTwips = clamp(pageWTwips - leftTwips - rightTwips, 6000, pageWTwips);
+
+      const bannerBox = pair.word.bannerBox || {
+        leftFromMarginTwips: 0,
+        widthTwips: bodyPrintableTwips,
+        rightFromMarginTwips: 0,
+      };
+
+      let leftIndentTwips = Math.round(bannerBox.leftFromMarginTwips || 0);
+      let contentWidthTwips = clamp(Math.round(bannerBox.widthTwips || bodyPrintableTwips), 6000, pageWTwips);
+
+      // ترك هامش بداية نظيف من الحافة اليسرى للصفحة (للقوالب التي هامشها الأيسر 0) مع ثبات الحافة اليمنى
+      const minStartFromPageTwips = 210;
+      const currentStartFromPage = leftTwips + leftIndentTwips;
+      if (currentStartFromPage < minStartFromPageTwips) {
+        const extraLeft = minStartFromPageTwips - currentStartFromPage;
+        leftIndentTwips += extraLeft;
+        contentWidthTwips = clamp(contentWidthTwips - extraLeft, 5500, pageWTwips);
+      }
+
+      const rightIndentTwips = Math.round(bodyPrintableTwips - leftIndentTwips - contentWidthTwips);
+
+      const colLeftTwips = Math.round(contentWidthTwips * 0.65);
+      const colRightTwips = contentWidthTwips - colLeftTwips;
+
+      const usableWidthEmu = contentWidthTwips * 635;
+
+      const reservedTopTwips = Math.max(topTwips, 2400);
+      const reservedBottomTwips = Math.max(bottomTwips, 1300);
+      const usableHeightTwips = clamp(pageHTwips - reservedTopTwips - reservedBottomTwips - 950, 4800, 10800);
+      const maxImgHeightEmu = usableHeightTwips * 635;
+
+      const aspect = pair.cropResult.height / Math.max(1, pair.cropResult.width);
+      // Match 100% of contentWidthTwips so the cropped Test box aligns flush with the gray bar & header banner
+      let cx = Math.round(usableWidthEmu);
+      let cy = Math.round(cx * aspect);
+      if (cy > maxImgHeightEmu) {
+        cy = maxImgHeightEmu;
+        cx = Math.round(cy / aspect);
+      }
+
+      const docPrId = findNextDocPrId(docXml);
+      const cNvPrId = docPrId + 1;
+
+      // 6. Build clean OpenXML body elements aligned strictly in parallel with the Header Banner
+      const refText = (pair.referredBy || '').trim();
+      const testNameText = (pair.testName || '').trim();
+      const testDateText = (pair.testDate || '').trim();
+
+      let fragmentXml = '';
+
+      if (refText) {
+        fragmentXml += `
+          <w:p>
+            <w:pPr>
+              <w:bidi w:val="0"/>
+              <w:spacing w:before="0" w:after="40" w:line="220" w:lineRule="auto"/>
+              <w:ind w:left="${leftIndentTwips}" w:right="${rightIndentTwips}"/>
+              <w:jc w:val="right"/>
+            </w:pPr>
+            <w:r>
+              <w:rPr>
+                <w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:cs="Arial"/>
+                <w:b/>
+                <w:color w:val="333333"/>
+                <w:sz w:val="18"/>
+                <w:szCs w:val="18"/>
+              </w:rPr>
+              <w:t xml:space="preserve">${escapeXml(refText)}</w:t>
+            </w:r>
+          </w:p>`;
+      }
+
+      if (testNameText || testDateText) {
+        fragmentXml += `
+          <w:tbl>
+            <w:tblPr>
+              <w:tblW w:w="${contentWidthTwips}" w:type="dxa"/>
+              <w:tblInd w:w="${leftIndentTwips}" w:type="dxa"/>
+              <w:tblLayout w:type="fixed"/>
+              <w:tblBorders>
+                <w:top w:val="none" w:sz="0" w:space="0" w:color="auto"/>
+                <w:left w:val="none" w:sz="0" w:space="0" w:color="auto"/>
+                <w:bottom w:val="none" w:sz="0" w:space="0" w:color="auto"/>
+                <w:right w:val="none" w:sz="0" w:space="0" w:color="auto"/>
+                <w:insideH w:val="none" w:sz="0" w:space="0" w:color="auto"/>
+                <w:insideV w:val="none" w:sz="0" w:space="0" w:color="auto"/>
+              </w:tblBorders>
+              <w:tblCellMar>
+                <w:top w:w="60" w:type="dxa"/>
+                <w:left w:w="0" w:type="dxa"/>
+                <w:bottom w:w="60" w:type="dxa"/>
+                <w:right w:w="0" w:type="dxa"/>
+              </w:tblCellMar>
+            </w:tblPr>
+            <w:tblGrid>
+              <w:gridCol w:w="${colLeftTwips}"/>
+              <w:gridCol w:w="${colRightTwips}"/>
+            </w:tblGrid>
+            <w:tr>
+              <w:trPr><w:cantSplit/></w:trPr>
+              <w:tc>
+                <w:tcPr>
+                  <w:tcW w:w="${colLeftTwips}" w:type="dxa"/>
+                  <w:shd w:val="clear" w:color="auto" w:fill="E0E0E0"/>
+                  <w:vAlign w:val="center"/>
+                </w:tcPr>
+                <w:p>
+                  <w:pPr>
+                    <w:bidi w:val="0"/>
+                    <w:spacing w:before="0" w:after="0" w:line="220" w:lineRule="auto"/>
+                    <w:ind w:left="90" w:right="0"/>
+                    <w:jc w:val="left"/>
+                  </w:pPr>
+                  <w:r>
+                    <w:rPr>
+                      <w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:cs="Arial"/>
+                      <w:b/>
+                      <w:color w:val="222222"/>
+                      <w:sz w:val="20"/>
+                      <w:szCs w:val="20"/>
+                    </w:rPr>
+                    <w:t xml:space="preserve">${escapeXml(testNameText)}</w:t>
+                  </w:r>
+                </w:p>
+              </w:tc>
+              <w:tc>
+                <w:tcPr>
+                  <w:tcW w:w="${colRightTwips}" w:type="dxa"/>
+                  <w:shd w:val="clear" w:color="auto" w:fill="E0E0E0"/>
+                  <w:vAlign w:val="center"/>
+                </w:tcPr>
+                <w:p>
+                  <w:pPr>
+                    <w:bidi w:val="0"/>
+                    <w:spacing w:before="0" w:after="0" w:line="220" w:lineRule="auto"/>
+                    <w:ind w:left="0" w:right="90"/>
+                    <w:jc w:val="right"/>
+                  </w:pPr>
+                  <w:r>
+                    <w:rPr>
+                      <w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:cs="Arial"/>
+                      <w:b/>
+                      <w:color w:val="222222"/>
+                      <w:sz w:val="19"/>
+                      <w:szCs w:val="19"/>
+                    </w:rPr>
+                    <w:t xml:space="preserve">${escapeXml(testDateText)}</w:t>
+                  </w:r>
+                </w:p>
+              </w:tc>
+            </w:tr>
+          </w:tbl>`;
+      }
+
+      fragmentXml += `
+        <w:p>
+          <w:pPr>
+            <w:bidi w:val="0"/>
+            <w:spacing w:before="180" w:after="0" w:line="240" w:lineRule="auto"/>
+            <w:ind w:left="${leftIndentTwips}" w:right="${rightIndentTwips}"/>
+            <w:jc w:val="center"/>
+          </w:pPr>
+          <w:r>
+            <w:rPr><w:noProof/></w:rPr>
+            <w:drawing>
+              <wp:inline distT="0" distB="0" distL="0" distR="0">
+                <wp:extent cx="${cx}" cy="${cy}"/>
+                <wp:effectExtent l="0" t="0" r="0" b="0"/>
+                <wp:docPr id="${docPrId}" name="CroppedLabResult"/>
+                <wp:cNvGraphicFramePr>
+                  <a:graphicFrameLocks noChangeAspect="1"/>
+                </wp:cNvGraphicFramePr>
+                <a:graphic>
+                  <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
+                    <pic:pic>
+                      <pic:nvPicPr>
+                        <pic:cNvPr id="${cNvPrId}" name="cropped_result_merge.png"/>
+                        <pic:cNvPicPr/>
+                      </pic:nvPicPr>
+                      <pic:blipFill>
+                        <a:blip r:embed="${newRId}"/>
+                        <a:stretch><a:fillRect/></a:stretch>
+                      </pic:blipFill>
+                      <pic:spPr>
+                        <a:xfrm>
+                          <a:off x="0" y="0"/>
+                          <a:ext cx="${cx}" cy="${cy}"/>
+                        </a:xfrm>
+                        <a:prstGeom prst="rect"><a:avLst/></a:prstGeom>
+                      </pic:spPr>
+                    </pic:pic>
+                  </a:graphicData>
+                </a:graphic>
+              </wp:inline>
+            </w:drawing>
+          </w:r>
+        </w:p>`;
+
+      const wrapperXml = `<root xmlns:w="${NS.w}" xmlns:r="${NS.r}" xmlns:wp="${NS.wp}" xmlns:a="${NS.a}" xmlns:pic="${NS.pic}">${fragmentXml}</root>`;
+      const fragDoc = new DOMParser().parseFromString(wrapperXml, 'application/xml');
+      const parserErr = fragDoc.getElementsByTagName('parsererror');
+      if (parserErr && parserErr.length > 0) {
+        throw new Error('خطأ في بناء بنية OpenXML لملف Word.');
+      }
+
+      const existingChildren = Array.from(wBody.childNodes);
+      for (const ch of existingChildren) {
+        if (ch !== sectPr) {
+          wBody.removeChild(ch);
+        }
+      }
+
+      const newNodes = Array.from(fragDoc.documentElement.childNodes).filter((n) => n.nodeType === 1);
+      for (const node of newNodes) {
+        const imported = docXml.importNode(node, true);
+        if (sectPr) {
+          wBody.insertBefore(imported, sectPr);
+        } else {
+          wBody.appendChild(imported);
+        }
+      }
+
+      let serializedDoc = new XMLSerializer().serializeToString(docXml);
+      if (!serializedDoc.startsWith('<?xml')) {
+        serializedDoc = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n' + serializedDoc;
+      }
+      zip.file('word/document.xml', serializedDoc);
+
+      return await zip.generateAsync({
+        type: 'blob',
+        mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        compression: 'DEFLATE',
+      });
+    }
+
+    // =========================================================================
+    // 6. DEDICATED 1:1 A4 HOSPITAL REPORT HTML & PDF GENERATOR
+    // =========================================================================
+
+    function buildA4ReportHtml(pair) {
+      const h = pair.word.header;
+      const f = pair.word.footer;
+
+      const refHtml = pair.referredBy
+        ? `<div class="a4-referred">${escapeHtml(pair.referredBy)}</div>`
+        : '';
+
+      const barHtml = (pair.testName || pair.testDate)
+        ? `<div class="a4-test-bar">
+             <span class="a4-test-name">${escapeHtml(pair.testName)}</span>
+             <span class="a4-test-date">${escapeHtml(pair.testDate)}</span>
+           </div>`
+        : '';
+
+      return `
+        <div class="a4-report-sheet">
+          <div>
+            <!-- Top Hospital Banner -->
+            <div class="a4-banner">Laboratory Report</div>
+
+            <!-- 2-Column Patient Information Grid -->
+            <table class="a4-patient-grid">
+              <colgroup>
+                <col style="width: 19%;" />
+                <col style="width: 34%;" />
+                <col style="width: 15%;" />
+                <col style="width: 32%;" />
+              </colgroup>
+              <tbody>
+                <tr>
+                  <td class="a4-label-cell">Patient Name:</td>
+                  <td class="a4-value-cell">${escapeHtml(h.patientName)}</td>
+                  <td class="a4-label-cell">Gender:</td>
+                  <td class="a4-value-cell">${escapeHtml(h.gender)}</td>
+                </tr>
+                <tr>
+                  <td class="a4-label-cell">Patient Code:</td>
+                  <td class="a4-value-cell">${escapeHtml(h.patientCode)}</td>
+                  <td class="a4-label-cell">Phone:</td>
+                  <td class="a4-value-cell">${escapeHtml(h.phone)}</td>
+                </tr>
+                <tr>
+                  <td class="a4-label-cell">Age:</td>
+                  <td class="a4-value-cell">${escapeHtml(h.age)}</td>
+                  <td></td>
+                  <td></td>
+                </tr>
+                <tr>
+                  <td class="a4-label-cell">Patient Birthdate:</td>
+                  <td class="a4-value-cell">${escapeHtml(h.birthdate)}</td>
+                  <td></td>
+                  <td></td>
+                </tr>
+                <tr>
+                  <td class="a4-label-cell">Patient Location:</td>
+                  <td class="a4-value-cell">${escapeHtml(h.location)}</td>
+                  <td></td>
+                  <td></td>
+                </tr>
+              </tbody>
+            </table>
+
+            <hr class="a4-divider" />
+
+            <!-- Body Header: Referred By + Gray Test Bar -->
+            ${refHtml}
+            ${barHtml}
+          </div>
+
+          <!-- Centered High-DPI Cropped Lab Result -->
+          <div class="a4-result-area">
+            <img class="a4-result-img" src="${pair.cropResult.dataUrl}" alt="Lab Result" />
+          </div>
+
+          <!-- Fixed Bottom Footer -->
+          <div class="a4-footer">
+            <div></div>
+            <div class="a4-footer-page">${escapeHtml(f.pageText || 'Page 1 of 1')}</div>
+            <div class="a4-footer-signs">
+              ${f.verifiedBy ? `<div>${escapeHtml(f.verifiedBy)}</div>` : ''}
+              ${f.printedBy ? `<div>${escapeHtml(f.printedBy)}</div>` : ''}
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    async function generateA4PdfForPair(pair) {
+      dom.offscreenA4Mount.innerHTML = buildA4ReportHtml(pair);
+      const sheetEl = dom.offscreenA4Mount.querySelector('.a4-report-sheet');
+      const img = sheetEl.querySelector('img');
+
+      if (img && !img.complete) {
+        await new Promise((resolve) => {
+          img.onload = resolve;
+          img.onerror = resolve;
+        });
+      }
+      if (document.fonts && document.fonts.ready) {
+        await document.fonts.ready;
+      }
+      await new Promise((r) => requestAnimationFrame(r));
+
+      const canvas = await html2canvas(sheetEl, {
+        scale: 2.5,
+        width: 794,
+        height: 1123,
+        windowWidth: 794,
+        windowHeight: 1123,
+        backgroundColor: '#ffffff',
+        useCORS: true,
+        allowTaint: true,
+        logging: false,
+      });
+
+      const imgData = canvas.toDataURL('image/png');
+      const { jsPDF } = window.jspdf;
+      const pdf = new jsPDF({
+        orientation: 'portrait',
+        unit: 'mm',
+        format: 'a4',
+        compress: true,
+      });
+
+      pdf.addImage(imgData, 'PNG', 0, 0, 210, 297, undefined, 'FAST');
+      dom.offscreenA4Mount.innerHTML = '';
+      return pdf.output('blob');
+    }
+
+    async function buildOutputsForPair(pair) {
+      pair.status = 'building';
+      pair.docxBlob = await generateCleanDocxForPair(pair);
+      pair.pdfBlob = await generateA4PdfForPair(pair);
+      pair.status = 'ready';
+    }
+
+    // =========================================================================
+    // 7. UNIFIED AUTOMATIC PIPELINE (UPLOAD -> PARSE -> PAIR -> BUILD ALL)
+    // =========================================================================
+
+    function renderUploadChips() {
+      dom.pdfCountBadge.textContent = `${appState.pdfs.length} ملف`;
+      dom.pdfCountBadge.className = appState.pdfs.length > 0
+        ? 'text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 shrink-0'
+        : 'text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-slate-200 text-slate-600 shrink-0';
+
+      dom.wordCountBadge.textContent = `${appState.words.length} ملف`;
+      dom.wordCountBadge.className = appState.words.length > 0
+        ? 'text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 shrink-0'
+        : 'text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-slate-200 text-slate-600 shrink-0';
+
+      if (appState.pdfs.length > 0) {
+        dom.pdfFilesChips.classList.remove('hidden');
+        dom.pdfFilesChips.innerHTML = appState.pdfs.map((p) => `
+          <span class="inline-flex items-center gap-1 text-[10px] font-bold bg-white border border-rose-200 text-slate-700 px-2 py-0.5 rounded-lg max-w-[180px]">
+            <span class="truncate" dir="ltr">${escapeHtml(p.fileName)}</span>
+          </span>`).join('');
+        dom.pdfDropZone.classList.add('border-emerald-400', 'bg-emerald-50/20');
+        dom.pdfDropZone.classList.remove('border-slate-300');
+      } else {
+        dom.pdfFilesChips.classList.add('hidden');
+        dom.pdfFilesChips.innerHTML = '';
+        dom.pdfDropZone.classList.remove('border-emerald-400', 'bg-emerald-50/20');
+        dom.pdfDropZone.classList.add('border-slate-300');
+      }
+
+      if (appState.words.length > 0) {
+        dom.wordFilesChips.classList.remove('hidden');
+        dom.wordFilesChips.innerHTML = appState.words.map((w) => `
+          <span class="inline-flex items-center gap-1 text-[10px] font-bold bg-white border border-med-200 text-slate-700 px-2 py-0.5 rounded-lg max-w-[180px]">
+            <span class="truncate" dir="ltr">${escapeHtml(w.fileName)}</span>
+          </span>`).join('');
+        dom.wordDropZone.classList.add('border-emerald-400', 'bg-emerald-50/20');
+        dom.wordDropZone.classList.remove('border-slate-300');
+      } else {
+        dom.wordFilesChips.classList.add('hidden');
+        dom.wordFilesChips.innerHTML = '';
+        dom.wordDropZone.classList.remove('border-emerald-400', 'bg-emerald-50/20');
+        dom.wordDropZone.classList.add('border-slate-300');
+      }
+
+      const hasAny = appState.pdfs.length > 0 || appState.words.length > 0;
+      dom.resetAllBtn.classList.toggle('hidden', !hasAny);
+
+      if (appState.pdfs.length > 0 && appState.words.length === 0) {
+        dom.waitingHintText.textContent = `تم تجهيز وقص ${appState.pdfs.length} ملف PDF تلقائياً — ارفع الآن قوالب المستشفى (Word .docx) ليتم الدمج الفوري.`;
+        dom.waitingHintBanner.classList.remove('hidden');
+      } else if (appState.words.length > 0 && appState.pdfs.length === 0) {
+        dom.waitingHintText.textContent = `تم قراءة بيانات ${appState.words.length} قالب Word بنجاح — ارفع الآن ملفات نتائج المعمل (PDF) ليتم القص والدمج الفوري.`;
+        dom.waitingHintBanner.classList.remove('hidden');
+      } else {
+        dom.waitingHintBanner.classList.add('hidden');
+      }
+    }
+
+    async function handlePdfFilesAdded(fileList) {
+      const files = Array.from(fileList || []).filter((f) => f.name.toLowerCase().endsWith('.pdf'));
+      if (files.length === 0) {
+        showToast('يرجى اختيار ملفات بصيغة .pdf فقط.', 'warning');
+        return;
+      }
+
+      appState.isProcessing = true;
+      const keyword = (dom.globalKeywordInput.value || 'Test').trim() || 'Test';
+
+      try {
+        for (let i = 0; i < files.length; i++) {
+          const pct = ((i + 0.5) / files.length) * (appState.words.length > 0 ? 45 : 95);
+          setProgress(true, pct, `جاري قراءة وقص ملف PDF (${i + 1} من ${files.length}): ${files[i].name}`);
+          const parsed = await parsePdfFile(files[i], keyword);
+          appState.pdfs.push(parsed);
+        }
+        renderUploadChips();
+
+        if (appState.words.length > 0) {
+          await runPairingAndBuildAll();
+        } else {
+          setProgress(false);
+          showToast(`تم قراءة وقص ${files.length} ملف PDF بنجاح`, 'success');
+        }
+      } catch (err) {
+        console.error('PDF parse error:', err);
+        setProgress(false);
+        showToast('تعذر قراءة أحد ملفات PDF. تأكد من سلامته وعدم حمايته بكلمة مرور.', 'error');
+      } finally {
+        appState.isProcessing = false;
+      }
+    }
+
+    async function handleWordFilesAdded(fileList) {
+      const files = Array.from(fileList || []).filter((f) => f.name.toLowerCase().endsWith('.docx'));
+      if (files.length === 0) {
+        showToast('يرجى اختيار ملفات Word بصيغة .docx فقط.', 'warning');
+        return;
+      }
+
+      appState.isProcessing = true;
+
+      try {
+        for (let i = 0; i < files.length; i++) {
+          const pct = ((i + 0.5) / files.length) * (appState.pdfs.length > 0 ? 40 : 95);
+          setProgress(true, pct, `جاري تحليل قالب Word (${i + 1} من ${files.length}): ${files[i].name}`);
+          const parsed = await parseWordFile(files[i]);
+          appState.words.push(parsed);
+        }
+        renderUploadChips();
+
+        if (appState.pdfs.length > 0) {
+          await runPairingAndBuildAll();
+        } else {
+          setProgress(false);
+          showToast(`تم تحليل ${files.length} ملف Word بنجاح`, 'success');
+        }
+      } catch (err) {
+        console.error('Word parse error:', err);
+        setProgress(false);
+        showToast('تعذر قراءة أحد ملفات Word. تأكد من أنه ملف .docx سليم.', 'error');
+      } finally {
+        appState.isProcessing = false;
+      }
+    }
+
+    async function runPairingAndBuildAll() {
+      if (appState.pdfs.length === 0 || appState.words.length === 0) return;
+
+      appState.pairs = computeSmartPairing(appState.words, appState.pdfs);
+      const total = appState.pairs.length;
+
+      if (total === 0) {
+        setProgress(false);
+        return;
+      }
+
+      renderDashboardAndQueue();
+
+      for (let i = 0; i < total; i++) {
+        const pair = appState.pairs[i];
+        const basePct = 45 + (i / total) * 55;
+        const labelName = pair.word.header.patientName || pair.word.fileName;
+        setProgress(true, basePct, `جاري تجهيز Word و PDF للحالة (${i + 1} من ${total}): ${labelName}`);
+        try {
+          await buildOutputsForPair(pair);
+        } catch (err) {
+          console.error('Pair build error:', err);
+          pair.status = 'error';
+        }
+        renderDashboardAndQueue();
+      }
+
+      setProgress(true, 100, 'اكتملت المعالجة بنجاح!');
+      setTimeout(() => setProgress(false), 600);
+
+      showToast(
+        total === 1
+          ? 'التقرير جاهز الآن للتحميل بصيغتي Word و PDF بضغطة واحدة!'
+          : `اكتملت معالجة ${total} حالات بنجاح — جاهزة للتحميل الفوري!`,
+        'success'
+      );
+    }
+
+    // =========================================================================
+    // 8. DASHBOARD UI & PROCESSED QUEUE RENDERING
+    // =========================================================================
+
+    function getMatchBadgeHtml(matchType) {
+      if (matchType === 'code') {
+        return `<span class="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200">✓ مطابقة تلقائية بالكود</span>`;
+      }
+      if (matchType === 'test') {
+        return `<span class="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-sky-100 text-sky-800 border border-sky-200">✓ مطابقة باسم التحليل</span>`;
+      }
+      if (matchType === 'manual') {
+        return `<span class="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-800 border border-indigo-200">مطابقة يدوية</span>`;
+      }
+      return `<span class="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200">مطابقة بالترتيب</span>`;
+    }
+
+    function renderDashboardAndQueue() {
+      const total = appState.pairs.length;
+      const readyWord = appState.pairs.filter((p) => Boolean(p.docxBlob)).length;
+      const readyPdf = appState.pairs.filter((p) => Boolean(p.pdfBlob)).length;
+
+      dom.actionBarSection.classList.toggle('hidden', total === 0);
+      dom.queueSection.classList.toggle('hidden', total === 0);
+
+      dom.statTotalPaired.textContent = String(total);
+      dom.statReadyWord.textContent = String(readyWord);
+      dom.statReadyPdf.textContent = String(readyPdf);
+
+      dom.downloadAllZipText.textContent = total <= 1
+        ? 'تحميل الكل (Word + PDF مباشرة)'
+        : `تحميل الكل (${total} حالات Word + PDF في ZIP)`;
+
+      dom.downloadAllZipBtn.disabled = readyWord === 0 && readyPdf === 0;
+      dom.downloadAllWordBtn.disabled = readyWord === 0;
+      dom.downloadAllPdfBtn.disabled = readyPdf === 0;
+
+      dom.queueList.innerHTML = appState.pairs.map((pair, idx) => {
+        const h = pair.word.header;
+        const patientName = h.patientName || pair.word.fileName.replace(/\.docx$/i, '');
+        const patientCode = h.patientCode || '—';
+        const testName = pair.testName || 'تحليل طبي';
+        const isReady = pair.status === 'ready';
+        const isBuilding = pair.status === 'building' || pair.status === 'pending';
+
+        const pdfOptions = appState.pdfs.map((p) => `
+          <option value="${p.id}" ${p.id === pair.pdf.id ? 'selected' : ''}>${escapeHtml(p.fileName)}</option>
+        `).join('');
+
+        return `
+          <article class="bg-white rounded-2xl border border-slate-200 shadow-sm hover:border-med-300 transition p-3.5 sm:p-4">
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-center">
+
+              <!-- Info Column -->
+              <div class="lg:col-span-5 space-y-2 min-w-0">
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="w-6 h-6 rounded-lg bg-slate-100 text-slate-700 text-xs font-extrabold flex items-center justify-center shrink-0">${idx + 1}</span>
+                  ${getMatchBadgeHtml(pair.matchType)}
+                  ${isBuilding ? `<span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-med-100 text-med-700 animate-pulse">جاري التجهيز...</span>` : ''}
+                  ${pair.status === 'error' ? `<span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-100 text-rose-700">خطأ في المعالجة</span>` : ''}
+                </div>
+
+                <div>
+                  <h3 class="text-sm font-extrabold text-slate-900 truncate" dir="ltr">${escapeHtml(patientName)}</h3>
+                  <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-600 mt-0.5">
+                    <span>الكود: <strong class="text-slate-800" dir="ltr">${escapeHtml(patientCode)}</strong></span>
+                    <span>التحليل: <strong class="text-med-800" dir="ltr">${escapeHtml(testName)}</strong></span>
+                  </div>
+                </div>
+
+                ${appState.pdfs.length > 1 ? `
+                  <div class="flex items-center gap-1.5 pt-0.5">
+                    <label class="text-[10px] font-bold text-slate-500 shrink-0">ملف PDF المرتبط:</label>
+                    <select data-action="repair" data-pair-id="${pair.id}" dir="ltr" class="flex-1 min-w-0 text-[11px] font-semibold bg-slate-50 border border-slate-200 rounded-lg px-2 py-1 text-slate-700 focus:outline-none focus:ring-2 focus:ring-med-500">
+                      ${pdfOptions}
+                    </select>
+                  </div>
+                ` : `
+                  <p class="text-[10px] text-slate-400 truncate" dir="ltr">PDF: ${escapeHtml(pair.pdf.fileName)} | Word: ${escapeHtml(pair.word.fileName)}</p>
+                `}
+              </div>
+
+              <!-- Auto-Cropped Result Thumbnail -->
+              <div class="lg:col-span-3">
+                <div class="bg-slate-50 border border-slate-200 rounded-xl p-2 flex items-center justify-center h-20 overflow-hidden cursor-pointer hover:border-med-400 transition" data-action="preview" data-pair-id="${pair.id}" title="اضغط لمعاينة صفحة A4 الكاملة">
+                  <img src="${pair.cropResult.dataUrl}" alt="معاينة القص" class="max-h-full max-w-full object-contain" />
+                </div>
+              </div>
+
+              <!-- Direct Action Buttons -->
+              <div class="lg:col-span-4 flex flex-wrap items-center lg:justify-end gap-2">
+                <button type="button" data-action="preview" data-pair-id="${pair.id}" ${!isReady ? 'disabled' : ''} class="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold transition disabled:opacity-40">
+                  <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
+                  </svg>
+                  معاينة A4
+                </button>
+
+                <button type="button" data-action="crop" data-pair-id="${pair.id}" class="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-900 text-xs font-bold transition">
+                  <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M7 3v14a2 2 0 002 2h12M3 7h14a2 2 0 012 2v12" />
+                  </svg>
+                  تعديل القص
+                </button>
+
+                <button type="button" data-action="word" data-pair-id="${pair.id}" ${!pair.docxBlob ? 'disabled' : ''} class="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-med-700 hover:bg-med-800 text-white text-xs font-bold shadow-sm transition disabled:opacity-40">
+                  Word
+                </button>
+
+                <button type="button" data-action="pdf" data-pair-id="${pair.id}" ${!pair.pdfBlob ? 'disabled' : ''} class="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm transition disabled:opacity-40">
+                  PDF
+                </button>
+              </div>
+
+            </div>
+          </article>
+        `;
+      }).join('');
+    }
+
+    // =========================================================================
+    // 9. ONE-CLICK BATCH & SINGLE DOWNLOADS
+    // =========================================================================
+
+    function getUniqueFileNamesForBatch(pairs) {
+      const used = new Map();
+      return pairs.map((pair) => {
+        const base = buildPairOutputBaseName(pair);
+        const count = used.get(base) || 0;
+        used.set(base, count + 1);
+        return count === 0 ? base : `${base}_${count + 1}`;
+      });
+    }
+
+    async function handleDownloadAllBoth() {
+      const ready = appState.pairs.filter((p) => p.docxBlob && p.pdfBlob);
+      if (ready.length === 0) return;
+
+      if (ready.length === 1) {
+        const base = buildPairOutputBaseName(ready[0]);
+        triggerDownload(ready[0].docxBlob, `${base}.docx`);
+        setTimeout(() => triggerDownload(ready[0].pdfBlob, `${base}.pdf`), 350);
+        showToast('تم تحميل ملفي Word و PDF بنجاح', 'success');
+        return;
+      }
+
+      try {
+        dom.downloadAllZipBtn.disabled = true;
+        const zip = new JSZip();
+        const wordFolder = zip.folder('Word');
+        const pdfFolder = zip.folder('PDF');
+        const names = getUniqueFileNamesForBatch(ready);
+
+        ready.forEach((pair, i) => {
+          wordFolder.file(`${names[i]}.docx`, pair.docxBlob);
+          pdfFolder.file(`${names[i]}.pdf`, pair.pdfBlob);
+        });
+
+        const zipBlob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE' });
+        triggerDownload(zipBlob, `Lab_Results_Batch_${ready.length}.zip`);
+        showToast(`تم تحميل ملف ZIP منظم يحتوي على ${ready.length} ملف Word و ${ready.length} ملف PDF`, 'success');
+      } catch (err) {
+        console.error('ZIP build error:', err);
+        showToast('تعذر إنشاء ملف ZIP.', 'error');
+      } finally {
+        dom.downloadAllZipBtn.disabled = false;
+      }
+    }
+
+    async function handleDownloadAllWord() {
+      const ready = appState.pairs.filter((p) => p.docxBlob);
+      if (ready.length === 0) return;
+
+      if (ready.length === 1) {
+        const base = buildPairOutputBaseName(ready[0]);
+        triggerDownload(ready[0].docxBlob, `${base}.docx`);
+        showToast(`تم تحميل ${base}.docx`, 'success');
+        return;
+      }
+
+      const zip = new JSZip();
+      const names = getUniqueFileNamesForBatch(ready);
+      ready.forEach((pair, i) => zip.file(`${names[i]}.docx`, pair.docxBlob));
+      const zipBlob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE' });
+      triggerDownload(zipBlob, `Lab_Results_Word_${ready.length}.zip`);
+      showToast(`تم تحميل ${ready.length} ملفات Word داخل ZIP`, 'success');
+    }
+
+    async function handleDownloadAllPdf() {
+      const ready = appState.pairs.filter((p) => p.pdfBlob);
+      if (ready.length === 0) return;
+
+      if (ready.length === 1) {
+        const base = buildPairOutputBaseName(ready[0]);
+        triggerDownload(ready[0].pdfBlob, `${base}.pdf`);
+        showToast(`تم تحميل ${base}.pdf`, 'success');
+        return;
+      }
+
+      const zip = new JSZip();
+      const names = getUniqueFileNamesForBatch(ready);
+      ready.forEach((pair, i) => zip.file(`${names[i]}.pdf`, pair.pdfBlob));
+      const zipBlob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE' });
+      triggerDownload(zipBlob, `Lab_Results_PDF_${ready.length}.zip`);
+      showToast(`تم تحميل ${ready.length} ملفات PDF داخل ZIP`, 'success');
+    }
+
+    // =========================================================================
+    // 10. MODAL 1: FULL A4 PREVIEW + INLINE METADATA EDIT + QUICK CROP + PRINT
+    // =========================================================================
+
+    function fitModalA4Scale() {
+      if (dom.previewModal.classList.contains('hidden')) return;
+      const availW = Math.max(280, dom.modalPreviewViewport.clientWidth - 36);
+      const scale = availW < 794 ? availW / 794 : 1;
+      dom.modalA4ScaleInner.style.transform = scale < 0.999 ? `scale(${scale})` : 'none';
+      dom.modalA4ScaleInner.style.width = '794px';
+      dom.modalA4ScaleOuter.style.height = `${Math.ceil(1123 * scale) + 12}px`;
+    }
+
+    function openPreviewModal(pairId) {
+      const pair = appState.pairs.find((p) => p.id === pairId);
+      if (!pair) return;
+
+      appState.activePreviewPairId = pair.id;
+      const baseName = buildPairOutputBaseName(pair);
+      dom.previewModalTitle.textContent = `معاينة التقرير A4 — ${pair.word.header.patientName || pair.word.fileName}`;
+      dom.previewModalSubtitle.textContent = `${baseName}.docx   |   ${baseName}.pdf`;
+
+      dom.modalReferredInput.value = pair.referredBy || '';
+      dom.modalTestNameInput.value = pair.testName || '';
+      dom.modalTestDateInput.value = pair.testDate || '';
+      updateQuickCropBadges(pair);
+
+      dom.modalA4ScaleInner.innerHTML = buildA4ReportHtml(pair);
+      dom.previewModal.classList.remove('hidden');
+      requestAnimationFrame(fitModalA4Scale);
+    }
+
+    function updateQuickCropBadges(pair) {
+      if (!pair) return;
+      const t = pair.quickTopPx || 0;
+      const b = pair.quickBottomPx || 0;
+      dom.modalCropTopVal.textContent = `${t > 0 ? '+' : ''}${t} px`;
+      dom.modalCropBottomVal.textContent = `${b > 0 ? '+' : ''}${b} px`;
+      dom.modalCropQuickReset.classList.toggle('hidden', t === 0 && b === 0);
+    }
+
+    let quickCropRebuildTimer = null;
+
+    async function adjustPreviewQuickCrop(deltaTopPx, deltaBottomPx, resetToZero = false) {
+      const pair = appState.pairs.find((p) => p.id === appState.activePreviewPairId);
+      if (!pair) return;
+
+      if (resetToZero) {
+        pair.quickTopPx = 0;
+        pair.quickBottomPx = 0;
+      } else {
+        pair.quickTopPx = clamp((pair.quickTopPx || 0) + deltaTopPx, -180, 180);
+        pair.quickBottomPx = clamp((pair.quickBottomPx || 0) + deltaBottomPx, -180, 180);
+      }
+
+      const ch = Math.max(1, pair.pdf.sourceCanvas.height);
+      const base = pair.baseCropRect || pair.pdf.autoCropRect;
+      const newTop = clamp(base.top + pair.quickTopPx / ch, 0, 0.92);
+      const newBottom = clamp(base.bottom - pair.quickBottomPx / ch, newTop + 0.04, 1);
+
+      pair.cropRect = {
+        top: newTop,
+        bottom: newBottom,
+        left: base.left,
+        right: base.right,
+      };
+      updateQuickCropBadges(pair);
+
+      pair.cropResult = await extractCropFromCanvas(pair.pdf.sourceCanvas, pair.cropRect);
+      dom.modalA4ScaleInner.innerHTML = buildA4ReportHtml(pair);
+
+      clearTimeout(quickCropRebuildTimer);
+      quickCropRebuildTimer = setTimeout(async () => {
+        try {
+          await buildOutputsForPair(pair);
+          renderDashboardAndQueue();
+        } catch (err) {
+          console.error('Quick crop rebuild error:', err);
+          showToast('تعذر تحديث الملفات بعد تعديل القص.', 'error');
+        }
+      }, 220);
+    }
+
+    function closePreviewModal() {
+      dom.previewModal.classList.add('hidden');
+      appState.activePreviewPairId = null;
+    }
+
+    async function applyPreviewModalMetadata() {
+      const pair = appState.pairs.find((p) => p.id === appState.activePreviewPairId);
+      if (!pair) return;
+
+      pair.referredBy = dom.modalReferredInput.value.trim();
+      pair.testName = dom.modalTestNameInput.value.trim();
+      pair.testDate = dom.modalTestDateInput.value.trim();
+
+      dom.modalApplyMetaBtn.disabled = true;
+      dom.modalApplyMetaBtn.textContent = 'جاري التحديث...';
+      try {
+        await buildOutputsForPair(pair);
+        dom.modalA4ScaleInner.innerHTML = buildA4ReportHtml(pair);
+        const baseName = buildPairOutputBaseName(pair);
+        dom.previewModalSubtitle.textContent = `${baseName}.docx   |   ${baseName}.pdf`;
+        renderDashboardAndQueue();
+        showToast('تم تحديث ملفي Word و PDF بالتعديلات الجديدة', 'success');
+      } catch (err) {
+        console.error(err);
+        showToast('حدث خطأ أثناء إعادة بناء الملفات.', 'error');
+      } finally {
+        dom.modalApplyMetaBtn.disabled = false;
+        dom.modalApplyMetaBtn.textContent = 'تحديث الملفات';
+      }
+    }
+
+    function printActivePreviewPair() {
+      const pair = appState.pairs.find((p) => p.id === appState.activePreviewPairId);
+      if (!pair) return;
+      dom.printOnlyArea.innerHTML = buildA4ReportHtml(pair);
+      setTimeout(() => window.print(), 120);
+    }
+
+    // =========================================================================
+    // 11. MODAL 2: OPTIONAL MANUAL CROP EDITOR
+    // =========================================================================
+
+    function updateCropModalOverlay() {
+      const c = appState.modalTempCrop;
+      if (!c) return;
+      dom.mCropBox.style.top = `${c.top * 100}%`;
+      dom.mCropBox.style.left = `${c.left * 100}%`;
+      dom.mCropBox.style.width = `${(c.right - c.left) * 100}%`;
+      dom.mCropBox.style.height = `${(c.bottom - c.top) * 100}%`;
+
+      dom.mMaskTop.style.height = `${c.top * 100}%`;
+      dom.mMaskBottom.style.height = `${(1 - c.bottom) * 100}%`;
+
+      dom.mMaskLeft.style.top = `${c.top * 100}%`;
+      dom.mMaskLeft.style.height = `${(c.bottom - c.top) * 100}%`;
+      dom.mMaskLeft.style.left = '0%';
+      dom.mMaskLeft.style.width = `${c.left * 100}%`;
+
+      dom.mMaskRight.style.top = `${c.top * 100}%`;
+      dom.mMaskRight.style.height = `${(c.bottom - c.top) * 100}%`;
+      dom.mMaskRight.style.right = '0%';
+      dom.mMaskRight.style.width = `${(1 - c.right) * 100}%`;
+
+      dom.mSliderTop.value = (c.top * 100).toFixed(1);
+      dom.mSliderBottom.value = (c.bottom * 100).toFixed(1);
+      dom.mSliderLeft.value = (c.left * 100).toFixed(1);
+      dom.mSliderRight.value = (c.right * 100).toFixed(1);
+
+      dom.mValTop.textContent = `${Math.round(c.top * 100)}%`;
+      dom.mValBottom.textContent = `${Math.round(c.bottom * 100)}%`;
+      dom.mValLeft.textContent = `${Math.round(c.left * 100)}%`;
+      dom.mValRight.textContent = `${Math.round(c.right * 100)}%`;
+    }
+
+    async function refreshCropModalLivePreview() {
+      const pair = appState.pairs.find((p) => p.id === appState.activeCropPairId);
+      if (!pair || !appState.modalTempCrop) return;
+      const res = await extractCropFromCanvas(pair.pdf.sourceCanvas, appState.modalTempCrop);
+      dom.cropModalPreviewImg.src = res.dataUrl;
+      dom.cropModalDims.textContent = `${res.width} × ${res.height} px`;
+    }
+
+    async function openCropModal(pairId) {
+      const pair = appState.pairs.find((p) => p.id === pairId);
+      if (!pair) return;
+
+      appState.activeCropPairId = pair.id;
+      appState.modalTempCrop = { ...pair.cropRect };
+      dom.cropModalSubtitle.textContent = `${pair.word.header.patientName || pair.word.fileName} — ${pair.pdf.fileName}`;
+
+      const src = pair.pdf.sourceCanvas;
+      const previewScale = Math.min(1, 900 / Math.max(1, src.width));
+      dom.modalPdfCanvas.width = Math.round(src.width * previewScale);
+      dom.modalPdfCanvas.height = Math.round(src.height * previewScale);
+      const ctx = dom.modalPdfCanvas.getContext('2d');
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, dom.modalPdfCanvas.width, dom.modalPdfCanvas.height);
+      ctx.drawImage(src, 0, 0, dom.modalPdfCanvas.width, dom.modalPdfCanvas.height);
+
+      updateCropModalOverlay();
+      await refreshCropModalLivePreview();
+      dom.cropModal.classList.remove('hidden');
+    }
+
+    function closeCropModal() {
+      dom.cropModal.classList.add('hidden');
+      appState.activeCropPairId = null;
+      appState.modalTempCrop = null;
+    }
+
+    async function saveCropModalChanges() {
+      const pair = appState.pairs.find((p) => p.id === appState.activeCropPairId);
+      if (!pair || !appState.modalTempCrop) return;
+
+      dom.cropModalSaveBtn.disabled = true;
+      dom.cropModalSaveBtn.textContent = 'جاري التحديث...';
+      try {
+        pair.cropRect = { ...appState.modalTempCrop };
+        pair.baseCropRect = { ...appState.modalTempCrop };
+        pair.quickTopPx = 0;
+        pair.quickBottomPx = 0;
+        pair.cropResult = await extractCropFromCanvas(pair.pdf.sourceCanvas, pair.cropRect);
+        await buildOutputsForPair(pair);
+        renderDashboardAndQueue();
+        closeCropModal();
+        showToast('تم حفظ القص الجديد وتحديث ملفي Word و PDF فوراً', 'success');
+      } catch (err) {
+        console.error(err);
+        showToast('تعذر حفظ تعديل القص.', 'error');
+      } finally {
+        dom.cropModalSaveBtn.disabled = false;
+        dom.cropModalSaveBtn.textContent = 'حفظ وتحديث Word و PDF';
+      }
+    }
+
+    function initModalCropDrag() {
+      let drag = null;
+
+      dom.modalCropStage.addEventListener('pointerdown', (e) => {
+        const handleEl = e.target.closest('[data-handle]');
+        if (!handleEl || !appState.modalTempCrop) return;
+        e.preventDefault();
+        drag = {
+          handle: handleEl.getAttribute('data-handle'),
+          pointerId: e.pointerId,
+          startX: e.clientX,
+          startY: e.clientY,
+          rect: dom.modalCropStage.getBoundingClientRect(),
+          startCrop: { ...appState.modalTempCrop },
+        };
+        dom.modalCropStage.setPointerCapture(e.pointerId);
+      });
+
+      dom.modalCropStage.addEventListener('pointermove', (e) => {
+        if (!drag || e.pointerId !== drag.pointerId) return;
+        e.preventDefault();
+        const dx = (e.clientX - drag.startX) / drag.rect.width;
+        const dy = (e.clientY - drag.startY) / drag.rect.height;
+        const sc = drag.startCrop;
+        const MIN = 0.05;
+        let { top, bottom, left, right } = sc;
+
+        switch (drag.handle) {
+          case 'top':    top = clamp(sc.top + dy, 0, sc.bottom - MIN); break;
+          case 'bottom': bottom = clamp(sc.bottom + dy, sc.top + MIN, 1); break;
+          case 'left':   left = clamp(sc.left + dx, 0, sc.right - MIN); break;
+          case 'right':  right = clamp(sc.right + dx, sc.left + MIN, 1); break;
+          case 'tl':
+            top = clamp(sc.top + dy, 0, sc.bottom - MIN);
+            left = clamp(sc.left + dx, 0, sc.right - MIN);
+            break;
+          case 'tr':
+            top = clamp(sc.top + dy, 0, sc.bottom - MIN);
+            right = clamp(sc.right + dx, sc.left + MIN, 1);
+            break;
+          case 'bl':
+            bottom = clamp(sc.bottom + dy, sc.top + MIN, 1);
+            left = clamp(sc.left + dx, 0, sc.right - MIN);
+            break;
+          case 'br':
+            bottom = clamp(sc.bottom + dy, sc.top + MIN, 1);
+            right = clamp(sc.right + dx, sc.left + MIN, 1);
+            break;
+          case 'move': {
+            const w = sc.right - sc.left;
+            const h = sc.bottom - sc.top;
+            left = clamp(sc.left + dx, 0, 1 - w);
+            right = left + w;
+            top = clamp(sc.top + dy, 0, 1 - h);
+            bottom = top + h;
+            break;
+          }
+        }
+        appState.modalTempCrop = { top, bottom, left, right };
+        updateCropModalOverlay();
+      });
+
+      const endDrag = async (e) => {
+        if (!drag || e.pointerId !== drag.pointerId) return;
+        try { dom.modalCropStage.releasePointerCapture(e.pointerId); } catch (_) {}
+        drag = null;
+        await refreshCropModalLivePreview();
+      };
+
+      dom.modalCropStage.addEventListener('pointerup', endDrag);
+      dom.modalCropStage.addEventListener('pointercancel', endDrag);
+    }
+
+    // =========================================================================
+    // 12. DROP ZONE & EVENT WIRING
+    // =========================================================================
+
+    function setupMultiDropZone(zoneEl, inputEl, onFiles) {
+      // Native <label for="..."> opens file dialog reliably even inside sandboxed iframes (Google Sites)
+      inputEl.addEventListener('change', (e) => {
+        if (e.target.files && e.target.files.length > 0) {
+          onFiles(e.target.files);
+        }
+        inputEl.value = '';
+      });
+
+      ['dragenter', 'dragover'].forEach((evt) => {
+        zoneEl.addEventListener(evt, (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          zoneEl.classList.add('ring-2', 'ring-med-400', 'bg-med-50/60');
+        });
+      });
+
+      ['dragleave', 'drop'].forEach((evt) => {
+        zoneEl.addEventListener(evt, (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          zoneEl.classList.remove('ring-2', 'ring-med-400', 'bg-med-50/60');
+        });
+      });
+
+      zoneEl.addEventListener('drop', (e) => {
+        if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+          onFiles(e.dataTransfer.files);
+        }
+      });
+    }
+
+    function bindEvents() {
+      setupMultiDropZone(dom.pdfDropZone, dom.pdfFileInput, handlePdfFilesAdded);
+      setupMultiDropZone(dom.wordDropZone, dom.wordFileInput, handleWordFilesAdded);
+
+      dom.toggleSettingsBtn.addEventListener('click', () => {
+        dom.advancedSettingsPanel.classList.toggle('hidden');
+      });
+
+      dom.reprocessAllBtn.addEventListener('click', async () => {
+        if (appState.pdfs.length === 0) {
+          showToast('لا توجد ملفات PDF مرفوعة لإعادة معالجتها.', 'warning');
+          return;
+        }
+        const keyword = (dom.globalKeywordInput.value || 'Test').trim() || 'Test';
+        setProgress(true, 15, `جاري إعادة القص التلقائي بكلمة "${keyword}"...`);
+        for (const pdfRec of appState.pdfs) {
+          pdfRec.autoCropRect = computePixelAwareAutoCrop(pdfRec.sourceCanvas, pdfRec.lines, keyword, 3.0);
+          pdfRec.cropRect = { ...pdfRec.autoCropRect };
+          pdfRec.cropResult = await extractCropFromCanvas(pdfRec.sourceCanvas, pdfRec.cropRect);
+        }
+        if (appState.words.length > 0) {
+          await runPairingAndBuildAll();
+        } else {
+          setProgress(false);
+          showToast('تم تحديث القص التلقائي لملفات PDF', 'success');
+        }
+      });
+
+      dom.resetAllBtn.addEventListener('click', () => {
+        appState.pdfs = [];
+        appState.words = [];
+        appState.pairs = [];
+        renderUploadChips();
+        renderDashboardAndQueue();
+        setProgress(false);
+        showToast('تم مسح جميع الملفات — جاهز لمجموعة جديدة', 'info');
+      });
+
+      dom.downloadAllZipBtn.addEventListener('click', handleDownloadAllBoth);
+      dom.downloadAllWordBtn.addEventListener('click', handleDownloadAllWord);
+      dom.downloadAllPdfBtn.addEventListener('click', handleDownloadAllPdf);
+
+      dom.queueList.addEventListener('click', (e) => {
+        const target = e.target.closest('[data-action]');
+        if (!target) return;
+        const action = target.getAttribute('data-action');
+        const pairId = target.getAttribute('data-pair-id');
+        const pair = appState.pairs.find((p) => p.id === pairId);
+        if (!pair) return;
+
+        if (action === 'preview') {
+          openPreviewModal(pairId);
+        } else if (action === 'crop') {
+          openCropModal(pairId);
+        } else if (action === 'word' && pair.docxBlob) {
+          const base = buildPairOutputBaseName(pair);
+          triggerDownload(pair.docxBlob, `${base}.docx`);
+          showToast(`تم تحميل ${base}.docx`, 'success');
+        } else if (action === 'pdf' && pair.pdfBlob) {
+          const base = buildPairOutputBaseName(pair);
+          triggerDownload(pair.pdfBlob, `${base}.pdf`);
+          showToast(`تم تحميل ${base}.pdf`, 'success');
+        }
+      });
+
+      dom.queueList.addEventListener('change', async (e) => {
+        const sel = e.target.closest('select[data-action="repair"]');
+        if (!sel) return;
+        const pairId = sel.getAttribute('data-pair-id');
+        const newPdfId = sel.value;
+        const pair = appState.pairs.find((p) => p.id === pairId);
+        const newPdf = appState.pdfs.find((p) => p.id === newPdfId);
+        if (!pair || !newPdf) return;
+
+        pair.pdf = newPdf;
+        pair.matchType = 'manual';
+        pair.baseCropRect = { ...newPdf.cropRect };
+        pair.cropRect = { ...newPdf.cropRect };
+        pair.quickTopPx = 0;
+        pair.quickBottomPx = 0;
+        pair.cropResult = { ...newPdf.cropResult };
+        pair.status = 'building';
+        renderDashboardAndQueue();
+
+        try {
+          await buildOutputsForPair(pair);
+          renderDashboardAndQueue();
+          showToast('تم تغيير الربط وإعادة توليد Word و PDF فوراً', 'success');
+        } catch (err) {
+          console.error(err);
+          pair.status = 'error';
+          renderDashboardAndQueue();
+          showToast('حدث خطأ أثناء إعادة توليد الملفات.', 'error');
+        }
+      });
+
+      // Preview Modal Events
+      dom.closePreviewModalBtn.addEventListener('click', closePreviewModal);
+      dom.previewModal.addEventListener('click', (e) => {
+        if (e.target === dom.previewModal) closePreviewModal();
+      });
+      dom.modalApplyMetaBtn.addEventListener('click', applyPreviewModalMetadata);
+      dom.modalPrintBtn.addEventListener('click', printActivePreviewPair);
+
+      dom.modalCropTopPlus.addEventListener('click', () => adjustPreviewQuickCrop(4, 0));
+      dom.modalCropTopMinus.addEventListener('click', () => adjustPreviewQuickCrop(-4, 0));
+      dom.modalCropBottomPlus.addEventListener('click', () => adjustPreviewQuickCrop(0, 4));
+      dom.modalCropBottomMinus.addEventListener('click', () => adjustPreviewQuickCrop(0, -4));
+      dom.modalCropQuickReset.addEventListener('click', () => adjustPreviewQuickCrop(0, 0, true));
+
+      dom.modalDownloadWordBtn.addEventListener('click', () => {
+        const pair = appState.pairs.find((p) => p.id === appState.activePreviewPairId);
+        if (pair && pair.docxBlob) {
+          const base = buildPairOutputBaseName(pair);
+          triggerDownload(pair.docxBlob, `${base}.docx`);
+          showToast(`تم تحميل ${base}.docx`, 'success');
+        }
+      });
+      dom.modalDownloadPdfBtn.addEventListener('click', () => {
+        const pair = appState.pairs.find((p) => p.id === appState.activePreviewPairId);
+        if (pair && pair.pdfBlob) {
+          const base = buildPairOutputBaseName(pair);
+          triggerDownload(pair.pdfBlob, `${base}.pdf`);
+          showToast(`تم تحميل ${base}.pdf`, 'success');
+        }
+      });
+
+      // Crop Modal Events
+      dom.closeCropModalBtn.addEventListener('click', closeCropModal);
+      dom.cropModal.addEventListener('click', (e) => {
+        if (e.target === dom.cropModal) closeCropModal();
+      });
+      dom.cropModalSaveBtn.addEventListener('click', saveCropModalChanges);
+      dom.cropModalAutoResetBtn.addEventListener('click', async () => {
+        const pair = appState.pairs.find((p) => p.id === appState.activeCropPairId);
+        if (!pair) return;
+        appState.modalTempCrop = { ...pair.pdf.autoCropRect };
+        updateCropModalOverlay();
+        await refreshCropModalLivePreview();
+      });
+
+      const onModalSliderInput = () => {
+        if (!appState.modalTempCrop) return;
+        const t = parseFloat(dom.mSliderTop.value) / 100;
+        const b = parseFloat(dom.mSliderBottom.value) / 100;
+        const l = parseFloat(dom.mSliderLeft.value) / 100;
+        const r = parseFloat(dom.mSliderRight.value) / 100;
+        appState.modalTempCrop.top = clamp(t, 0, Math.max(0, b - 0.05));
+        appState.modalTempCrop.bottom = clamp(b, Math.min(1, appState.modalTempCrop.top + 0.05), 1);
+        appState.modalTempCrop.left = clamp(l, 0, Math.max(0, r - 0.05));
+        appState.modalTempCrop.right = clamp(r, Math.min(1, appState.modalTempCrop.left + 0.05), 1);
+        updateCropModalOverlay();
+      };
+      [dom.mSliderTop, dom.mSliderBottom, dom.mSliderLeft, dom.mSliderRight].forEach((s) => {
+        s.addEventListener('input', onModalSliderInput);
+        s.addEventListener('change', refreshCropModalLivePreview);
+      });
+
+      window.addEventListener('resize', fitModalA4Scale);
+      initModalCropDrag();
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+      bindEvents();
+      renderUploadChips();
+      renderDashboardAndQueue();
+    });
+  </script>
+</body>
+</html>
